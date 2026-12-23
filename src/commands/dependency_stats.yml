@@ -1,0 +1,48 @@
+---
+description: Get dependency and cache statistics
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (leave empty for auto-detection)
+  output_format:
+    type: enum
+    enum: [json, text]
+    default: json
+    description: Output format for statistics
+steps:
+  - run:
+      name: Get Dependency Statistics with Velocore
+      command: |
+        echo "Getting dependency statistics with Velocore CLI..."
+
+        # Build velocore deps stats command
+        VELOCORE_CMD="velocore-deps --stats"
+
+        # Add framework parameter
+        if [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        fi
+
+        # Add output format
+        VELOCORE_CMD="$VELOCORE_CMD --output-format << parameters.output_format >>"
+
+        # Generate stats file
+        VELOCORE_CMD="$VELOCORE_CMD --output-file dependency-stats.json"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        # Display stats summary
+        if [ -f "dependency-stats.json" ]; then
+          echo "✓ Dependency statistics generated:"
+          case "<< parameters.output_format >>" in
+            "json") cat dependency-stats.json | jq -r '.summary // "No summary available"' ;;
+            "text") head -n 10 dependency-stats.json ;;
+          esac
+        fi
+
+        echo "✓ Dependency statistics completed successfully"
+  - store_artifacts:
+      path: ./dependency-stats.json
+      destination: dependency-stats/

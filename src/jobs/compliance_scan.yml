@@ -1,0 +1,101 @@
+---
+description: Security compliance scanning (OWASP, NIST, CIS benchmarks)
+parameters:
+  compliance_standard:
+    type: enum
+    enum:
+      - owasp-top10
+      - nist-800-53
+      - cis-benchmarks
+      - pci-dss
+      - sox
+      - hipaa
+    default: owasp-top10
+    description: Compliance standard to validate against
+  generate_attestation:
+    type: boolean
+    default: false
+    description: Generate compliance attestation document
+  include_infrastructure:
+    type: boolean
+    default: false
+    description: Include infrastructure compliance checks
+  remediation_plan:
+    type: boolean
+    default: true
+    description: Generate remediation plan for non-compliant items
+docker:
+  - image: cimg/base:current
+resource_class: small
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - run:
+      name: Install Language Toolchain
+      command: |
+        echo "Installing toolchain for compliance scanning..."
+        echo "Checking for project files to determine required toolchains..."
+
+        # Install Go if go.mod exists
+        if [ -f "go.mod" ] || [ -f "go.sum" ]; then
+          echo "Go project detected, installing Go..."
+          if ! command -v go &> /dev/null; then
+            GO_VERSION="1.21.0"
+            echo "Downloading Go ${GO_VERSION}..."
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -xzC /usr/local
+
+            # Ensure BASH_ENV exists
+            if [ -z "$BASH_ENV" ]; then
+              export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+            fi
+
+            # Add Go to PATH permanently
+            echo 'export PATH=$PATH:/usr/local/go/bin' >> $BASH_ENV
+            export PATH=$PATH:/usr/local/go/bin
+
+            # Verify Go installation
+            go version
+            echo "✓ Go installed successfully"
+          else
+            echo "✓ Go already installed: $(go version)"
+          fi
+        fi
+
+        # Install Node.js if package.json exists
+        if [ -f "package.json" ]; then
+          echo "Node.js project detected, installing Node.js..."
+          if ! command -v node &> /dev/null; then
+            echo "Setting up Node.js 22.x repository..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+            echo "Installing Node.js..."
+            sudo apt-get install -y nodejs
+
+            # Verify installation
+            node --version
+            npm --version
+            echo "✓ Node.js installed successfully"
+          else
+            echo "✓ Node.js already installed: $(node --version)"
+          fi
+        fi
+
+        echo "✓ Toolchain setup complete"
+  - run:
+      name: Run compliance scan
+      command: <<include(scripts/jobs/compliance_scan/generate_attestation.sh)>>
+  - when:
+      condition: << parameters.generate_attestation >>
+      steps:
+        - run:
+            name: Generate compliance attestation
+            command: <<include(scripts/jobs/compliance_scan/generate_attestation.sh)>>
+  - when:
+      condition: << parameters.remediation_plan >>
+      steps:
+        - run:
+            name: Generate remediation plan
+            command: <<include(scripts/jobs/compliance_scan/generate_attestation.sh)>>
+  - store_artifacts:
+      path: compliance-reports
+      destination: compliance-scan-results

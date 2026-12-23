@@ -1,0 +1,6 @@
+---
+description: High-performance executor optimized for benchmarking and performance
+  testing
+docker:
+  - image: cimg/base:2024.01
+resource_class: large

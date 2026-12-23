@@ -1,0 +1,73 @@
+---
+# Example configuration for building and pushing Docker images to ECR
+# using the enhanced docker_operations command with ECR authentication
+
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+jobs:
+  build-and-push-ecr:
+    executor: velocity/aws_executor  # Use AWS executor with pre-installed AWS CLI
+    steps:
+      - checkout
+      - setup_remote_docker:
+          version: 24.0.0
+      
+      # Option 1: Basic ECR usage (uses existing AWS credentials)
+      - velocity/docker_operations:
+          operation: build
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"  # Set in CircleCI environment
+          aws_region: "${AWS_REGION}"          # Set in CircleCI environment
+          create_repository: true              # Auto-create ECR repo if missing
+      
+      # Option 2: ECR with IAM role assumption (for cross-account access)
+      - velocity/docker_operations:
+          operation: push
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${AWS_ACCOUNT_ID}:role/CircleCI-ECR-Push-Role"
+          ecr_repository_name: "my-production-app"  # Different repo name
+          repository_lifecycle_policy: |
+            {
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "selection": {
+                    "tagStatus": "untagged",
+                    "countType": "sinceImagePushed",
+                    "countUnit": "days",
+                    "countNumber": 1
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }
+
+workflows:
+  build-deploy:
+    jobs:
+      - build-and-push-ecr:
+          context:
+            - aws-credentials  # CircleCI context with AWS credentials
+          filters:
+            branches:
+              only: [main, develop]
+
+# Required Environment Variables (set in CircleCI project settings or context):
+# - AWS_ACCOUNT_ID: Your AWS account ID (e.g., "123456789012")
+# - AWS_REGION: AWS region for ECR (e.g., "us-west-2")
+# - AWS_ACCESS_KEY_ID: AWS access key (or use IAM roles)
+# - AWS_SECRET_ACCESS_KEY: AWS secret key (or use IAM roles)
+
+# Optional for cross-account access:
+# - IAM role with ECR permissions in the target account

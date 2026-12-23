@@ -1,0 +1,5 @@
+---
+description: AWS-optimized executor with CLI tools pre-installed
+docker:
+  - image: cimg/aws:2024.03
+resource_class: medium

@@ -1,0 +1,60 @@
+---
+description: Database performance testing and optimization analysis
+parameters:
+  database_type:
+    type: enum
+    enum: [mysql, postgresql, mongodb, redis, elasticsearch]
+    default: postgresql
+    description: Database type for performance testing
+  connection_string:
+    type: string
+    default: ''
+    description: Database connection string (use environment variables)
+  query_patterns:
+    type: string
+    default: crud
+    description: Query patterns to test (crud, read-heavy, write-heavy, mixed)
+  concurrent_connections:
+    type: integer
+    default: 50
+    description: Number of concurrent database connections
+  test_duration:
+    type: string
+    default: 5m
+    description: Database performance test duration
+  query_timeout:
+    type: string
+    default: 30s
+    description: Query timeout threshold
+  enable_query_analysis:
+    type: boolean
+    default: true
+    description: Enable slow query analysis
+  generate_optimization_plan:
+    type: boolean
+    default: true
+    description: Generate database optimization recommendations
+executor: database_executor
+steps:
+  - checkout
+  - run:
+      name: Setup database performance testing
+      command: <<include(scripts/jobs/database_performance_test/setup.sh)>>
+  - run:
+      name: Execute database performance tests
+      command: <<include(scripts/jobs/database_performance_test/run_tests.sh)>>
+  - when:
+      condition: << parameters.enable_query_analysis >>
+      steps:
+        - run:
+            name: Analyze query performance
+            command: <<include(scripts/jobs/database_performance_test/analyze_queries.sh)>>
+  - when:
+      condition: << parameters.generate_optimization_plan >>
+      steps:
+        - run:
+            name: Generate database optimization plan
+            command: <<include(scripts/jobs/database_performance_test/generate_optimization_plan.sh)>>
+  - store_artifacts:
+      path: db-performance-results
+      destination: database-performance-results

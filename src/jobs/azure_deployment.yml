@@ -1,0 +1,48 @@
+---
+description: Deploy applications to Microsoft Azure services
+parameters:
+  service_type:
+    type: enum
+    enum:
+      - container-instances
+      - aks
+      - app-service
+      - functions
+      - static-web-apps
+    default: app-service
+    description: Azure service type for deployment
+  resource_group:
+    type: string
+    default: ''
+    description: Azure resource group
+  location:
+    type: string
+    default: East US
+    description: Azure location/region
+  app_name:
+    type: string
+    default: ${CIRCLE_PROJECT_REPONAME}
+    description: Application name
+  cluster_name:
+    type: string
+    default: ''
+    description: AKS cluster name
+  docker_image:
+    type: string
+    default: ''
+    description: Docker image for deployment
+  sku:
+    type: string
+    default: B1
+    description: Azure App Service SKU
+executor: azure_executor
+steps:
+  - checkout
+  - deploy_to_cloud:
+      cloud_provider: azure
+      deployment_type: << parameters.service_type >>
+      app_name: << parameters.app_name >>
+      region: << parameters.location >>
+      azure_resource_group: << parameters.resource_group >>
+      azure_cluster_name: << parameters.cluster_name >>
+      docker_image: << parameters.docker_image >>

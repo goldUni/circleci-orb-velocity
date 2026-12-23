@@ -1,0 +1,150 @@
+---
+description: Monitor build and deployment performance
+parameters:
+  action:
+    type: enum
+    enum: [start, end]
+    default: start
+    description: Monitoring action (start monitoring or end and generate report)
+  phase_name:
+    type: string
+    default: build
+    description: Name of the build phase being monitored
+  performance_threshold_minutes:
+    type: integer
+    default: 30
+    description: Performance threshold in minutes
+  track_resource_usage:
+    type: boolean
+    default: true
+    description: Track CPU and memory usage
+  generate_report:
+    type: boolean
+    default: true
+    description: Generate performance report
+  track_build_time:
+    type: boolean
+    default: true
+    description: Track build time
+  track_test_time:
+    type: boolean
+    default: true
+    description: Track test execution time
+  track_deployment_time:
+    type: boolean
+    default: true
+    description: Track deployment time
+  track_memory_usage:
+    type: boolean
+    default: true
+    description: Track memory usage
+  track_cpu_usage:
+    type: boolean
+    default: true
+    description: Track CPU usage
+  enable_profiling:
+    type: boolean
+    default: false
+    description: Enable performance profiling
+  benchmark_type:
+    type: string
+    default: all
+    description: Type of benchmark to run
+  performance_threshold:
+    type: string
+    default: 2s
+    description: Performance threshold
+  track_response_time:
+    type: boolean
+    default: true
+    description: Track response time
+  track_throughput:
+    type: boolean
+    default: true
+    description: Track throughput
+  track_error_rate:
+    type: boolean
+    default: true
+    description: Track error rate
+  metrics_provider:
+    type: string
+    default: prometheus
+    description: Metrics provider
+  sampling_rate:
+    type: string
+    default: 100%
+    description: Sampling rate for metrics
+steps:
+  - run:
+      name: Performance Monitoring with Velocore
+      command: |
+        echo "Performance monitoring with Velocore CLI..."
+
+        # Build velocore monitor command
+        VELOCORE_CMD="velocore-monitor"
+
+        # Add action (start or end)
+        VELOCORE_CMD="$VELOCORE_CMD --action << parameters.action >>"
+
+        # Add phase name
+        VELOCORE_CMD="$VELOCORE_CMD --phase << parameters.phase_name >>"
+
+        # Add performance threshold
+        VELOCORE_CMD="$VELOCORE_CMD --threshold << parameters.performance_threshold_minutes >>m"
+
+        # Add tracking options
+        if << parameters.track_resource_usage >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --track-resources"
+        fi
+
+        if << parameters.track_build_time >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --track-build-time"
+        fi
+
+        if << parameters.track_test_time >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --track-test-time"
+        fi
+
+        if << parameters.track_deployment_time >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --track-deployment-time"
+        fi
+
+        if << parameters.track_memory_usage >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --track-memory"
+        fi
+
+        if << parameters.track_cpu_usage >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --track-cpu"
+        fi
+
+        if << parameters.enable_profiling >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-profiling"
+        fi
+
+        # Add metrics provider
+        VELOCORE_CMD="$VELOCORE_CMD --metrics-provider << parameters.metrics_provider >>"
+
+        # Add sampling rate
+        VELOCORE_CMD="$VELOCORE_CMD --sampling-rate '<< parameters.sampling_rate >>'"
+
+        # Generate report if ending
+        if << parameters.generate_report >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --generate-report"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Performance monitoring << parameters.action >> completed successfully"
+  - when:
+      condition:
+        and:
+          - << parameters.generate_report >>
+          - equal: [end, << parameters.action >>]
+      steps:
+        - store_artifacts:
+            path: ./performance-metrics.json
+            destination: performance/metrics.json
+        - store_artifacts:
+            path: ./performance-report.html
+            destination: performance/report.html

@@ -1,0 +1,71 @@
+---
+description: Load testing with performance metrics and scalability analysis
+parameters:
+  target_url:
+    type: string
+    default: ''
+    description: Target URL for load testing
+  load_pattern:
+    type: enum
+    enum: [constant, ramp_up, spike, stress, volume]
+    default: ramp_up
+    description: Load testing pattern
+  max_concurrent_users:
+    type: integer
+    default: 1000
+    description: Maximum concurrent users
+  test_duration:
+    type: string
+    default: 10m
+    description: Load test duration
+  ramp_up_duration:
+    type: string
+    default: 2m
+    description: Time to ramp up to max load
+  response_time_sla:
+    type: string
+    default: 2s
+    description: Response time SLA threshold
+  throughput_target:
+    type: integer
+    default: 1000
+    description: Target requests per second
+  error_rate_threshold:
+    type: integer
+    default: 1
+    description: Maximum error rate percentage
+  enable_real_time_monitoring:
+    type: boolean
+    default: true
+    description: Enable real-time performance monitoring
+  generate_performance_report:
+    type: boolean
+    default: true
+    description: Generate detailed performance report
+executor: load_test_executor
+steps:
+  - checkout
+  - run:
+      name: Setup load testing environment
+      command: <<include(scripts/jobs/load_performance_test/setup_load_testing_environment.sh)>>
+  - run:
+      name: Create load test script
+      command: <<include(scripts/jobs/load_performance_test/create_load_test_script.sh)>>
+  - run:
+      name: Execute load performance test
+      command: <<include(scripts/jobs/load_performance_test/execute_load_performance_test.sh)>>
+  - run:
+      name: Analyze load test performance
+      command: <<include(scripts/jobs/load_performance_test/analyze_load_test_performance.sh)>>
+  - when:
+      condition: << parameters.generate_performance_report >>
+      steps:
+        - run:
+            name: Generate performance report
+            command: <<include(scripts/jobs/load_performance_test/generate_performance_report.sh)>>
+  - store_artifacts:
+      path: load-performance-results
+      destination: load-performance-test-results
+  - store_artifacts:
+      path: load-test-results.json
+      destination: raw-load-test-data

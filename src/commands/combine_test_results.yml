@@ -1,0 +1,80 @@
+---
+description: Combine test results from parallel test execution
+parameters:
+  test_pattern:
+    type: string
+    default: '**/test-results.xml'
+    description: Test result file pattern
+  output_format:
+    type: enum
+    enum: [junit, json, html]
+    default: junit
+    description: Output format for combined results
+  generate_coverage:
+    type: boolean
+    default: true
+    description: Generate combined coverage report
+  coverage_threshold:
+    type: integer
+    default: 80
+    description: Minimum coverage threshold
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (auto-detected if 'auto')
+steps:
+  - run:
+      name: Combine Test Results with Velocore
+      command: |
+        echo "Combining test results with Velocore CLI..."
+
+        # Build velocore test combine command
+        VELOCORE_CMD="velocore-test --combine-results"
+
+        # Add framework parameter if specified
+        if [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        fi
+
+        # Add test pattern
+        if [ -n "<< parameters.test_pattern >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --test-pattern '<< parameters.test_pattern >>'"
+        fi
+
+        # Add output format
+        VELOCORE_CMD="$VELOCORE_CMD --output-format << parameters.output_format >>"
+
+        # Add coverage combination
+        if << parameters.generate_coverage >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --combine-coverage"
+          VELOCORE_CMD="$VELOCORE_CMD --coverage-threshold << parameters.coverage_threshold >>"
+        fi
+
+        # Set output directories
+        VELOCORE_CMD="$VELOCORE_CMD --output-dir combined-test-results"
+        VELOCORE_CMD="$VELOCORE_CMD --coverage-output-dir combined-coverage"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        # Display summary
+        echo "✓ Test results combination completed:"
+        if [ -f "combined-test-results/combined-report.xml" ]; then
+          echo "  - Combined test report: combined-test-results/combined-report.xml"
+        fi
+        if << parameters.generate_coverage >> && [ -d "combined-coverage" ]; then
+          echo "  - Combined coverage report: combined-coverage/"
+        fi
+
+        echo "✓ Test results combination completed successfully"
+  - when:
+      condition: << parameters.generate_coverage >>
+      steps:
+        - store_artifacts:
+            path: combined-coverage
+            destination: coverage-reports
+  - store_test_results:
+      path: combined-test-results
+  - store_artifacts:
+      path: combined-test-results
+      destination: test-results

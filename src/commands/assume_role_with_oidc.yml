@@ -1,0 +1,135 @@
+---
+description: Assume AWS role using CircleCI OIDC for secure authentication
+parameters:
+  environment:
+    type: string
+    default: dev
+    description: Environment name (dev, staging, prod)
+  role_arn:
+    type: string
+    default: ""
+    description: AWS Role ARN to assume (overrides environment-based lookup)
+  session_duration:
+    type: integer
+    default: 3600
+    description: Session duration in seconds
+  aws_region:
+    type: string
+    default: us-east-1
+    description: AWS region to use
+steps:
+  - run:
+      name: Assume AWS Role via OIDC
+      command: |
+        echo "🔐 Configuring AWS authentication via OIDC..."
+
+        # Get OIDC token from CircleCI
+        echo "📥 Retrieving OIDC token from CircleCI..."
+        OIDC_TOKEN="${CIRCLE_OIDC_TOKEN_V2}"
+
+        # If CIRCLE_OIDC_TOKEN_V2 is not available, try the API endpoint
+        if [ -z "$OIDC_TOKEN" ]; then
+          echo "⚠️  CIRCLE_OIDC_TOKEN_V2 not available, trying API endpoint..."
+          if [ -z "$CIRCLE_TOKEN" ]; then
+            echo "❌ CIRCLE_TOKEN not available. Cannot retrieve OIDC token."
+            exit 1
+          fi
+
+          OIDC_TOKEN=$(curl -s \
+            -H "Circle-Token: ${CIRCLE_TOKEN}" \
+            "https://circleci.com/api/v2/project/\
+        ${CIRCLE_PROJECT_USERNAME}/\
+        ${CIRCLE_PROJECT_REPONAME}/oidc-token" \
+            | jq -r '.token')
+        fi
+
+        # Validate token
+        if [ -z "$OIDC_TOKEN" ] || [ "$OIDC_TOKEN" = "null" ]; then
+          echo "❌ Failed to retrieve OIDC token"
+          exit 1
+        fi
+
+        echo "✅ OIDC token retrieved (length: ${#OIDC_TOKEN})"
+
+        # Debug: Decode JWT token to see claims
+        echo "🔍 Decoding OIDC token claims..."
+        # Extract the payload (second part of JWT)
+        TOKEN_PAYLOAD=$(echo "$OIDC_TOKEN" | cut -d'.' -f2)
+        # Add padding if needed
+        TOKEN_PAYLOAD="${TOKEN_PAYLOAD}$(printf '=' | head -c $(( 4 - ${#TOKEN_PAYLOAD} % 4 )))"
+        # Decode and pretty print
+        DECODED_TOKEN=$(echo "$TOKEN_PAYLOAD" | base64 -d 2>/dev/null \
+          | jq -r '.' 2>/dev/null || echo "Failed to decode")
+
+        if [ "$DECODED_TOKEN" != "Failed to decode" ]; then
+          echo "📋 Token claims:"
+          echo "   Subject (sub): $(echo "$DECODED_TOKEN" | jq -r '.sub')"
+          echo "   Audience (aud): $(echo "$DECODED_TOKEN" | jq -r '.aud')"
+          echo "   Issuer (iss): $(echo "$DECODED_TOKEN" | jq -r '.iss')"
+          echo "   Organization: $(echo "$DECODED_TOKEN" | jq -r '.["org_id"] // .org_id // "not found"')"
+        fi
+
+        # Determine role ARN
+        if [ -n "<< parameters.role_arn >>" ]; then
+          ROLE_ARN="<< parameters.role_arn >>"
+        else
+          # Get environment-specific role ARN from environment variable
+          ENV_UPPER=$(echo "<< parameters.environment >>" | tr '[:lower:]' '[:upper:]')
+          ROLE_ARN_VAR="AWS_ROLE_ARN_${ENV_UPPER}"
+          ROLE_ARN=$(eval echo \${${ROLE_ARN_VAR}})
+
+          if [ -z "$ROLE_ARN" ]; then
+            echo "❌ No role ARN provided and ${ROLE_ARN_VAR} environment variable not set"
+            exit 1
+          fi
+        fi
+
+        echo "🎭 Assuming role: ${ROLE_ARN}"
+
+        # Extract account ID and check OIDC provider
+        ACCOUNT_ID=$(echo "$ROLE_ARN" | cut -d':' -f5)
+        echo "📍 AWS Account ID: ${ACCOUNT_ID}"
+
+        # Assume role using web identity
+        echo "🔄 Calling AWS STS assume-role-with-web-identity..."
+        CREDS=$(aws sts assume-role-with-web-identity \
+          --role-arn "${ROLE_ARN}" \
+          --role-session-name "CircleCI-${CIRCLE_BUILD_NUM}-<< parameters.environment >>" \
+          --web-identity-token "$OIDC_TOKEN" \
+          --duration-seconds << parameters.session_duration >> \
+          --output json 2>/tmp/sts_error.log) || {
+          echo "❌ Failed to assume role"
+          cat /tmp/sts_error.log
+          exit 1
+        }
+
+        # Extract credentials
+        AWS_ACCESS_KEY_ID=$(echo $CREDS | jq -r '.Credentials.AccessKeyId')
+        AWS_SECRET_ACCESS_KEY=$(echo $CREDS | jq -r '.Credentials.SecretAccessKey')
+        AWS_SESSION_TOKEN=$(echo $CREDS | jq -r '.Credentials.SessionToken')
+
+        # Validate credentials were extracted
+        if [ -z "$AWS_ACCESS_KEY_ID" ] || [ "$AWS_ACCESS_KEY_ID" = "null" ]; then
+          echo "❌ Failed to extract credentials from STS response"
+          echo "Response: $CREDS"
+          exit 1
+        fi
+
+        # Export credentials for subsequent steps
+        {
+          echo "export AWS_ACCESS_KEY_ID='$AWS_ACCESS_KEY_ID'"
+          echo "export AWS_SECRET_ACCESS_KEY='$AWS_SECRET_ACCESS_KEY'"
+          echo "export AWS_SESSION_TOKEN='$AWS_SESSION_TOKEN'"
+          echo "export AWS_REGION='<< parameters.aws_region >>'"
+          echo "export AWS_DEFAULT_REGION='<< parameters.aws_region >>'"
+        } >> $BASH_ENV
+
+        # Source the environment file
+        source $BASH_ENV
+
+        # Verify credentials work
+        echo "🔍 Verifying AWS credentials..."
+        CALLER_IDENTITY=$(aws sts get-caller-identity --output json)
+        echo "✅ Authenticated as: $(echo $CALLER_IDENTITY | jq -r '.Arn')"
+
+        echo "🎉 AWS authentication via OIDC completed successfully"

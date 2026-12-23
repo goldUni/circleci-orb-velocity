@@ -1,0 +1,113 @@
+---
+description: Comprehensive security scanning with SAST, dependency check, and secrets
+  detection
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (leave empty for auto-detection)
+  enable_sast:
+    type: boolean
+    default: true
+    description: Enable Static Application Security Testing
+  enable_dependency_scan:
+    type: boolean
+    default: true
+    description: Enable dependency vulnerability scanning
+  enable_secrets_scan:
+    type: boolean
+    default: true
+    description: Enable secrets detection
+  fail_on_high:
+    type: boolean
+    default: true
+    description: Fail build on high severity vulnerabilities
+  fail_on_medium:
+    type: boolean
+    default: false
+    description: Fail build on medium severity vulnerabilities
+  output_format:
+    type: enum
+    enum: [json, sarif, text]
+    default: json
+    description: Output format for security reports
+  scan_type:
+    type: enum
+    enum: [sast, dependency, secrets, license, container, all]
+    default: all
+    description: Type of security scan to perform
+  docker_image:
+    type: string
+    default: ''
+    description: Docker image to scan (for container scanning)
+steps:
+  - run:
+      name: Security Scanning with Velocore
+      command: |
+        echo "Running security scanning with Velocore CLI..."
+
+        # Check available options first
+        echo "Checking velocore-security options..."
+        velocore-security --help || true
+
+        # Build velocore security command
+        VELOCORE_CMD="velocore-security"
+
+        # Note: velocore-security does not support --framework parameter
+        # Framework detection is handled automatically by velocore-security
+
+        # Add scan types
+        if << parameters.enable_sast >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-sast"
+        fi
+
+        if << parameters.enable_dependency_scan >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-dependency-scan"
+        fi
+
+        if << parameters.enable_secrets_scan >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-secrets-scan"
+        fi
+
+        # Add failure conditions (only --fail-on-high is supported)
+        if << parameters.fail_on_high >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --fail-on-high"
+        elif << parameters.fail_on_medium >>; then
+          echo "Note: Fail on medium severity requested but velocore-security only supports --fail-on-high"
+        fi
+
+        # Note: velocore-security doesn't support --output-format, --scan-type, or --docker-image
+        if [ -n "<< parameters.output_format >>" ]; then
+          echo "Note: Output format '<< parameters.output_format >>' specified but not supported by velocore-security"
+        fi
+
+        if [ -n "<< parameters.scan_type >>" ]; then
+          echo "Note: Scan type '<< parameters.scan_type >>' specified but not supported by velocore-security"
+        fi
+
+        if [ -n "<< parameters.docker_image >>" ]; then
+          echo "Note: Docker image '<< parameters.docker_image >>' specified but not supported by velocore-security"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Security scanning completed successfully"
+  - store_artifacts:
+      path: ./security-report.json
+      destination: security-reports/
+  - store_artifacts:
+      path: ./security-summary.txt
+      destination: security-reports/
+  - store_artifacts:
+      path: ./sast-results.json
+      destination: security-reports/
+  - store_artifacts:
+      path: ./vulnerability-results.json
+      destination: security-reports/
+  - store_artifacts:
+      path: ./secrets-results.json
+      destination: security-reports/
+  - store_artifacts:
+      path: ./sbom.json
+      destination: security-reports/

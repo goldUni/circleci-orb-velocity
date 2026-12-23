@@ -1,0 +1,25 @@
+---
+description: Deploy application without building or testing - for pre-built artifacts
+parameters:
+  deployment_type:
+    type: string
+    description: Type of deployment
+  artifact_source:
+    type: string
+    default: workspace
+    description: Source of artifacts (workspace, s3, registry)
+  deployment_config:
+    type: string
+    default: ''
+    description: Deployment configuration
+executor: deploy_executor
+steps:
+  - checkout
+  - attach_workspace:
+      at: ~/workspace
+  - run:
+      name: Display deployment info
+      command: <<include(scripts/jobs/deploy_only/deploy.sh)>>
+  - run:
+      name: Deploy pre-built artifacts
+      command: <<include(scripts/jobs/deploy_only/deploy_prebuilt_artifacts.sh)>>

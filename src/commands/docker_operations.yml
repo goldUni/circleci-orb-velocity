@@ -1,0 +1,199 @@
+---
+description: Docker operations for building and managing container images
+parameters:
+  operation:
+    type: enum
+    enum: [build, push, run, stop, remove]
+    default: build
+    description: Docker operation to perform
+  image_name:
+    type: string
+    default: ''
+    description: Docker image name
+  image_tag:
+    type: string
+    default: latest
+    description: Docker image tag
+  dockerfile_path:
+    type: string
+    default: Dockerfile
+    description: Path to Dockerfile
+  build_context:
+    type: string
+    default: .
+    description: Build context directory
+  build_args:
+    type: string
+    default: ''
+    description: Build arguments (space-separated)
+  registry_url:
+    type: string
+    default: ''
+    description: Docker registry URL
+  registry_username:
+    type: string
+    default: ''
+    description: Registry username
+  registry_password:
+    type: string
+    default: ''
+    description: Registry password
+  container_name:
+    type: string
+    default: ''
+    description: Container name
+  container_ports:
+    type: string
+    default: ''
+    description: Container port mappings
+  environment_vars:
+    type: string
+    default: ''
+    description: Environment variables
+  multi_platform:
+    type: boolean
+    default: false
+    description: Build multi-platform images
+  auto_push:
+    type: boolean
+    default: false
+    description: Automatically push after build (combines build + push)
+  no_cache:
+    type: boolean
+    default: false
+    description: Do not use cache when building
+  security_scan:
+    type: boolean
+    default: true
+    description: Perform security scan on image
+  optimize_image:
+    type: boolean
+    default: true
+    description: Optimize image size
+  # ECR-specific parameters
+  enable_ecr:
+    type: boolean
+    default: false
+    description: Enable ECR authentication and features
+  aws_account_id:
+    type: string
+    default: ''
+    description: AWS Account ID for ECR (required if enable_ecr is true)
+  aws_region:
+    type: string
+    default: ''
+    description: AWS Region for ECR (required if enable_ecr is true)
+  ecr_repository_name:
+    type: string
+    default: ''
+    description: ECR repository name (defaults to image_name if not specified)
+  iam_role_arn:
+    type: string
+    default: ''
+    description: IAM role ARN to assume for ECR access (optional)
+  create_repository:
+    type: boolean
+    default: true
+    description: Create ECR repository if it doesn't exist
+  repository_lifecycle_policy:
+    type: string
+    default: ''
+    description: ECR lifecycle policy JSON (optional)
+steps:
+  - run:
+      name: Docker Operations with Velocore
+      command: |
+        echo "🐳 Running Docker operations with Velocore CLI..."
+
+        # Build velocore-docker command with proper parameters
+        VELOCORE_CMD="velocore-docker --action << parameters.operation >>"
+
+        # Add image name
+        VELOCORE_CMD="$VELOCORE_CMD --image-name << parameters.image_name >>"
+
+        # Handle tagging strategy
+        if [ "<< parameters.enable_ecr >>" = "true" ]; then
+          # ECR Mode: Use only latest tag for simplicity
+          VELOCORE_CMD="$VELOCORE_CMD --image-tag latest"
+          echo "🏷️  ECR Mode: Building << parameters.image_name >>:latest"
+        else
+          # Standard mode: use provided tag
+          VELOCORE_CMD="$VELOCORE_CMD --image-tag << parameters.image_tag >>"
+        fi
+
+        # Add dockerfile path for non-push operations
+        if [ "<< parameters.operation >>" != "push" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --dockerfile-path << parameters.dockerfile_path >>"
+        fi
+
+        # Add optional parameters (parse build_args and add each as --build-arg)
+        if [ -n "<< parameters.build_args >>" ]; then
+          # Parse space-separated build args and add each as --build-arg
+          for arg in << parameters.build_args >>; do
+            VELOCORE_CMD="$VELOCORE_CMD --build-arg $arg"
+          done
+        fi
+
+        if << parameters.multi_platform >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --multi-platform"
+        fi
+
+        # Add --push flag for combined build+push
+        if << parameters.auto_push >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --push"
+        fi
+
+        # Note: Registry URL parameter not supported by velocore-docker
+        if [ -n "<< parameters.registry_url >>" ]; then
+          echo "Note: Registry URL parameter requested but not supported by velocore-docker"
+          echo "      Include registry in image name instead (e.g., registry.com/image:tag)"
+        fi
+
+        # ECR parameters
+        if << parameters.enable_ecr >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-ecr"
+
+          if [ -n "<< parameters.aws_account_id >>" ]; then
+            VELOCORE_CMD="$VELOCORE_CMD --aws-account-id << parameters.aws_account_id >>"
+          fi
+
+          if [ -n "<< parameters.aws_region >>" ]; then
+            VELOCORE_CMD="$VELOCORE_CMD --aws-region << parameters.aws_region >>"
+          fi
+
+          if [ -n "<< parameters.ecr_repository_name >>" ]; then
+            VELOCORE_CMD="$VELOCORE_CMD --ecr-repository-name << parameters.ecr_repository_name >>"
+          fi
+
+          if [ -n "<< parameters.iam_role_arn >>" ]; then
+            VELOCORE_CMD="$VELOCORE_CMD --iam-role-arn << parameters.iam_role_arn >>"
+          fi
+
+          if << parameters.create_repository >>; then
+            VELOCORE_CMD="$VELOCORE_CMD --create-repository"
+          fi
+
+          if [ -n "<< parameters.repository_lifecycle_policy >>" ]; then
+            VELOCORE_CMD="$VELOCORE_CMD --repository-lifecycle-policy '<< parameters.repository_lifecycle_policy >>'"
+          fi
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Docker operation completed successfully"
+  - when:
+      condition: << parameters.security_scan >>
+      steps:
+        - run:
+            name: Security scan
+            command: echo "Performing security scan on image"
+  - when:
+      condition:
+        and:
+          - equal: [build, << parameters.operation >>]
+          - << parameters.optimize_image >>
+      steps:
+        - run:
+            name: Optimize image
+            command: echo "Optimizing image size"

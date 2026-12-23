@@ -1,0 +1,239 @@
+---
+# Complete Docker Build and Push workflow with ECR
+# Shows both build and push operations for different scenarios
+
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+jobs:
+  # Build and push in a single job
+  build-and-push-single-job:
+    executor: velocity/aws_executor
+    steps:
+      # Build the image
+      - velocity/docker_image:
+          operation: build
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          framework: "nodejs"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          create_repository: true
+      
+      # Push the same image
+      - velocity/docker_image:
+          operation: push
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+
+  # Separate build job
+  build-image:
+    executor: velocity/aws_executor
+    steps:
+      - velocity/docker_image:
+          operation: build
+          image_name: "my-microservice"
+          image_tag: "${CIRCLE_SHA1:0:7}"
+          framework: "python"
+          auto_generate: true
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          create_repository: true
+
+  # Separate push job (for staging)
+  push-to-staging:
+    executor: velocity/aws_executor
+    steps:
+      - velocity/docker_image:
+          operation: push
+          image_name: "my-microservice"
+          image_tag: "${CIRCLE_SHA1:0:7}"
+          enable_ecr: true
+          aws_account_id: "${STAGING_AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${STAGING_AWS_ACCOUNT_ID}:role/CircleCI-Staging-Push"
+          ecr_repository_name: "staging-microservice"
+          create_repository: true
+
+  # Push to production (with additional tagging)
+  push-to-production:
+    executor: velocity/aws_executor
+    steps:
+      # Push with commit tag
+      - velocity/docker_image:
+          operation: push
+          image_name: "my-microservice"
+          image_tag: "${CIRCLE_SHA1:0:7}"
+          enable_ecr: true
+          aws_account_id: "${PROD_AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${PROD_AWS_ACCOUNT_ID}:role/CircleCI-Production-Push"
+          ecr_repository_name: "production-microservice"
+          create_repository: true
+          repository_lifecycle_policy: |
+            {
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 20 production images",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 20
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }
+      
+      # Also push with version tag (if it's a release)
+      - velocity/docker_image:
+          operation: push
+          image_name: "my-microservice"
+          image_tag: "${CIRCLE_TAG}"
+          enable_ecr: true
+          aws_account_id: "${PROD_AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${PROD_AWS_ACCOUNT_ID}:role/CircleCI-Production-Push"
+          ecr_repository_name: "production-microservice"
+
+  # Multi-tag push strategy
+  multi-tag-push:
+    executor: velocity/aws_executor
+    steps:
+      # Build once
+      - velocity/docker_image:
+          operation: build
+          image_name: "my-api"
+          image_tag: "${CIRCLE_SHA1:0:7}"
+          framework: "java"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          create_repository: true
+
+      # Push with commit hash tag
+      - velocity/docker_image:
+          operation: push
+          image_name: "my-api"
+          image_tag: "${CIRCLE_SHA1:0:7}"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+
+      # Push with branch name tag  
+      - velocity/docker_image:
+          operation: push
+          image_name: "my-api"
+          image_tag: "${CIRCLE_BRANCH}-latest"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+
+      # Push as latest (only for main branch)
+      - velocity/docker_image:
+          operation: push
+          image_name: "my-api"
+          image_tag: "latest"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+
+workflows:
+  # Simple build and push workflow
+  simple-workflow:
+    jobs:
+      - build-and-push-single-job:
+          context: aws-dev-credentials
+          filters:
+            branches:
+              only: [develop, feature/*]
+
+  # Multi-environment deployment workflow
+  multi-env-deployment:
+    jobs:
+      # Always build on main/develop
+      - build-image:
+          context: aws-dev-credentials
+          filters:
+            branches:
+              only: [main, develop]
+
+      # Push to staging after build
+      - push-to-staging:
+          requires: [build-image]
+          context: aws-staging-credentials
+          filters:
+            branches:
+              only: [main]
+
+      # Manual approval for production
+      - hold-for-production:
+          type: approval
+          requires: [push-to-staging]
+          filters:
+            branches:
+              only: [main]
+
+      # Push to production after approval
+      - push-to-production:
+          requires: [hold-for-production]
+          context: aws-prod-credentials
+          filters:
+            branches:
+              only: [main]
+
+  # Multi-tag strategy (for main branch)
+  multi-tag-strategy:
+    jobs:
+      - multi-tag-push:
+          context: aws-dev-credentials
+          filters:
+            branches:
+              only: [main]
+
+  # Release workflow (triggered by tags)
+  release-workflow:
+    jobs:
+      - push-to-production:
+          context: aws-prod-credentials
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+
+# Pro Tips for ECR Push Operations:
+#
+# 1. **Build once, push multiple times**: Build the image once with a unique tag (like commit hash),
+#    then push the same image with different tags for different environments.
+#
+# 2. **Tagging Strategy**: Use meaningful tags like:
+#    - ${CIRCLE_SHA1:0:7} (commit hash)
+#    - ${CIRCLE_BRANCH}-latest (branch latest)
+#    - v1.2.3 (semantic versioning)
+#    - latest (only for production main branch)
+#
+# 3. **Cross-Account Deployment**: Use IAM roles for pushing to different AWS accounts
+#    (dev/staging/prod) with minimal credentials.
+#
+# 4. **Lifecycle Policies**: Configure automatic cleanup to manage storage costs
+#    and remove old/unused images.
+#
+# 5. **Multi-Platform**: Enable multi_platform: true for ARM64 + AMD64 support.
+
+# Required Environment Variables:
+# - AWS_ACCOUNT_ID: Development AWS account ID
+# - STAGING_AWS_ACCOUNT_ID: Staging AWS account ID  
+# - PROD_AWS_ACCOUNT_ID: Production AWS account ID
+# - AWS_REGION: AWS region for all ECR operations
+# - AWS credentials in CircleCI contexts

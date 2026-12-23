@@ -1,0 +1,349 @@
+---
+# Complete CI/CD workflow using ONLY the docker_image job
+# No docker_operations commands needed - everything handled by the job
+
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+# Define workflows
+workflows:
+  version: 2
+  
+  # Main CI/CD workflow - docker_image job only
+  build-test-deploy:
+    jobs:
+      # Setup and framework detection
+      - velocity/setup_orb_environment:
+          name: setup-environment
+          python_version: "3.9"
+      
+      # Dependency management
+      - velocity/dependency_install:
+          name: install-dependencies
+          framework: nodejs
+          cache_version: v1
+          analyze_dependencies: true
+          requires:
+            - setup-environment
+      
+      # Build application
+      - velocity/application_build:
+          name: build-app
+          framework: nodejs
+          build_command: "npm run build"
+          enable_caching: true
+          store_artifacts: true
+          requires:
+            - install-dependencies
+      
+      # Security scanning
+      - velocity/security_comprehensive:
+          name: security-scan
+          framework: nodejs
+          enable_sast: true
+          enable_dependency_scan: true
+          enable_secrets_scan: true
+          fail_on_high: true
+          fail_on_medium: false
+          requires:
+            - build-app
+      
+      # Parallel testing
+      - velocity/parallel_testing:
+          name: test-parallel
+          framework: nodejs
+          test_pattern: "**/*.test.*"
+          test_parallelism: 4
+          test_splitting_strategy: historical
+          requires:
+            - build-app
+
+      # Build and push Docker image to ECR (single job does everything)
+      - velocity/docker_image:
+          name: build-and-push-dev
+          operation: build                    # Builds AND pushes automatically
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          framework: "nodejs"
+          auto_generate: true                 # Auto-generate Dockerfile if missing
+          multi_platform: true               # Build for multiple architectures
+          # ECR Configuration
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          ecr_repository_name: "dev-nodejs-app"
+          create_repository: true
+          repository_lifecycle_policy: |
+            {
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 15 development images",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "countType": "imageCountMoreThan", 
+                    "countNumber": 15
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                },
+                {
+                  "rulePriority": 2,
+                  "description": "Delete untagged images after 2 days",
+                  "selection": {
+                    "tagStatus": "untagged",
+                    "countType": "sinceImagePushed",
+                    "countUnit": "days",
+                    "countNumber": 2
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }
+          requires:
+            - test-parallel
+            - security-scan
+          filters:
+            branches:
+              only: [main, develop, feature/*]
+      
+      # Deploy to staging (cross-account with IAM role)
+      - velocity/docker_image:
+          name: deploy-to-staging
+          operation: push                     # Push existing image to staging
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          # Cross-account ECR configuration
+          enable_ecr: true
+          aws_account_id: "${STAGING_AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${STAGING_AWS_ACCOUNT_ID}:role/CircleCI-Staging-ECR"
+          ecr_repository_name: "staging-nodejs-app"
+          create_repository: true
+          requires:
+            - build-and-push-dev
+          filters:
+            branches:
+              only: [main, develop]
+
+      # Deploy staging application
+      - velocity/aws_deployment:
+          name: deploy-staging-app
+          service_type: ecs
+          app_name: "my-nodejs-app"
+          environment: staging
+          aws_region: us-east-1
+          docker_image: "${STAGING_AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/staging-nodejs-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "staging-cluster"
+          service_name: "my-nodejs-app-staging"
+          requires:
+            - deploy-to-staging
+
+      # Manual approval for production
+      - hold-for-production-approval:
+          type: approval
+          requires:
+            - deploy-staging-app
+          filters:
+            branches:
+              only: main
+      
+      # Production deployment with enhanced features
+      - velocity/docker_image:
+          name: deploy-to-production
+          operation: push
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          # Production ECR with comprehensive lifecycle policy
+          enable_ecr: true
+          aws_account_id: "${PROD_AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${PROD_AWS_ACCOUNT_ID}:role/CircleCI-Production-ECR"
+          ecr_repository_name: "production-nodejs-app"
+          create_repository: true
+          repository_lifecycle_policy: |
+            {
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 50 production images",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "tagPrefixList": ["main-", "v"],
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 50
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                },
+                {
+                  "rulePriority": 2,
+                  "description": "Keep images with version tags indefinitely",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "tagPrefixList": ["v"]
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                },
+                {
+                  "rulePriority": 3,
+                  "description": "Delete untagged images after 1 day",
+                  "selection": {
+                    "tagStatus": "untagged",
+                    "countType": "sinceImagePushed",
+                    "countUnit": "days",
+                    "countNumber": 1
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }
+          requires:
+            - hold-for-production-approval
+          filters:
+            branches:
+              only: main
+
+      # Deploy production application
+      - velocity/aws_deployment:
+          name: deploy-production-app
+          service_type: ecs
+          app_name: "my-nodejs-app"
+          environment: production
+          aws_region: us-east-1
+          docker_image: "${PROD_AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/production-nodejs-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "production-cluster"
+          service_name: "my-nodejs-app-production"
+          requires:
+            - deploy-to-production
+
+  # Feature branch workflow (lightweight)
+  feature-branch-build:
+    jobs:
+      - velocity/setup_orb_environment:
+          name: setup-feature-env
+          filters:
+            branches:
+              only: /feature\/.*/
+
+      - velocity/dependency_install:
+          name: install-feature-deps
+          framework: nodejs
+          requires:
+            - setup-feature-env
+          filters:
+            branches:
+              only: /feature\/.*/
+
+      # Quick build and push for feature branches
+      - velocity/docker_image:
+          name: build-feature-image
+          operation: build
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          framework: "nodejs"
+          auto_generate: true
+          multi_platform: false              # Faster builds for feature branches
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          ecr_repository_name: "feature-nodejs-app"
+          create_repository: true
+          requires:
+            - install-feature-deps
+          filters:
+            branches:
+              only: /feature\/.*/
+
+  # Release workflow (semantic versioning)
+  release-production:
+    jobs:
+      - velocity/setup_orb_environment:
+          name: setup-release-env
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+
+      # Build and push release image with version tag
+      - velocity/docker_image:
+          name: build-release-image
+          operation: build
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_TAG}"         # Use git tag as image tag
+          framework: "nodejs"
+          auto_generate: false
+          multi_platform: true
+          enable_ecr: true
+          aws_account_id: "${PROD_AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${PROD_AWS_ACCOUNT_ID}:role/CircleCI-Production-ECR"
+          ecr_repository_name: "production-nodejs-app"
+          create_repository: true
+          requires:
+            - setup-release-env
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+
+      # Deploy release to production
+      - velocity/aws_deployment:
+          name: deploy-release
+          service_type: ecs
+          app_name: "my-nodejs-app"
+          environment: production
+          aws_region: us-east-1
+          docker_image: "${PROD_AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/production-nodejs-app:${CIRCLE_TAG}"
+          cluster_name: "production-cluster"
+          service_name: "my-nodejs-app-production"
+          requires:
+            - build-release-image
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+
+# Benefits of Using ONLY docker_image Job:
+#
+# ✅ SIMPLIFIED WORKFLOW:
+#    - Single job handles build + push operations
+#    - No need to coordinate between multiple jobs
+#    - Cleaner workflow definition
+#
+# ✅ BUILT-IN FEATURES:
+#    - Framework detection and Dockerfile auto-generation
+#    - Multi-platform builds with single parameter
+#    - Complete ECR integration
+#    - Lifecycle policy management
+#
+# ✅ LESS CONFIGURATION:
+#    - No need to manage docker_operations parameters
+#    - Automatic setup_orb_environment and setup_remote_docker
+#    - Consistent executor and environment setup
+#
+# ✅ ENTERPRISE READY:
+#    - Cross-account deployment with IAM roles
+#    - Comprehensive lifecycle policies
+#    - Multi-environment support (dev/staging/prod)
+#    - Feature branch and release workflows
+
+# Required Environment Variables:
+# - AWS_ACCOUNT_ID: Development AWS account
+# - STAGING_AWS_ACCOUNT_ID: Staging AWS account
+# - PROD_AWS_ACCOUNT_ID: Production AWS account  
+# - AWS_REGION: AWS region for all ECR operations
+# - SLACK_WEBHOOK_URL: For deployment notifications

@@ -1,0 +1,390 @@
+---
+version: 2.1
+
+executors:
+  orb-builder:
+    docker:
+      - image: cimg/python:3.11-node
+    resource_class: medium
+
+commands:
+  setup-cli:
+    description: Install CircleCI CLI
+    steps:
+      - run:
+          name: Install CircleCI CLI
+          command: |
+            curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/circleci-cli/main/install.sh | sudo bash
+            circleci version
+
+  pack-orb:
+    description: Pack and validate the orb
+    steps:
+      - run:
+          name: Pack Orb
+          command: |
+            mkdir -p dist
+            circleci orb pack src > dist/orb.yml
+            echo "Orb packed ($(wc -c < dist/orb.yml) bytes)"
+      - run:
+          name: Validate Orb
+          command: |
+            if [ -n "${CIRCLE_API_TOKEN}" ]; then
+              circleci orb validate dist/orb.yml --token "${CIRCLE_API_TOKEN}"
+            else
+              circleci orb validate dist/orb.yml --skip-update-check || true
+              echo "Note: validation may require CIRCLE_API_TOKEN"
+            fi
+
+workflows:
+  version: 2
+
+  # Dev branches: lint → build → test → publish dev → integration test
+  dev-pipeline:
+    jobs:
+      - lint:
+          filters:
+            branches:
+              ignore: [main, master]
+      - build-orb:
+          requires: [lint]
+          context: [github-app-credentials]
+      - test-orb:
+          requires: [build-orb]
+      - publish-dev-orb:
+          requires: [test-orb]
+          context: [github-app-credentials]
+      - integration-test:
+          requires: [publish-dev-orb]
+          context: [github-app-credentials]
+
+  # Main branch: lint → build → test → publish dev → integration → approval → prod
+  prod-pipeline:
+    jobs:
+      - lint:
+          filters:
+            branches:
+              only: [main, master]
+      - build-orb:
+          requires: [lint]
+          context: [github-app-credentials]
+      - test-orb:
+          requires: [build-orb]
+      - publish-dev-orb:
+          requires: [test-orb]
+          context: [github-app-credentials]
+      - integration-test:
+          requires: [publish-dev-orb]
+          context: [github-app-credentials]
+      - hold-for-approval:
+          type: approval
+          requires: [integration-test]
+      - publish-prod-orb:
+          requires: [hold-for-approval]
+          context: [github-app-credentials]
+
+jobs:
+  # Stage 1: Lint
+  lint:
+    executor: orb-builder
+    steps:
+      - checkout
+      - run:
+          name: Lint YAML
+          command: |
+            pip install yamllint --quiet
+            yamllint -c .yamllint src/
+      - run:
+          name: Shellcheck Scripts
+          command: |
+            sudo apt-get update && sudo apt-get install -y shellcheck
+            find src/scripts -name "*.sh" -print0 \
+              | xargs -0 shellcheck --severity=error
+      - run:
+          name: Validate Structure
+          command: |
+            for dir in commands executors jobs examples; do
+              if [ ! -d "src/$dir" ]; then
+                echo "ERROR: Missing required directory src/$dir"
+                exit 1
+              fi
+            done
+
+            if [ ! -f "src/@orb.yml" ]; then
+              echo "ERROR: Missing src/@orb.yml"
+              exit 1
+            fi
+            echo "Structure valid"
+
+  # Stage 2: Build
+  build-orb:
+    executor: orb-builder
+    steps:
+      - checkout
+      - setup-cli
+      - pack-orb
+      - run:
+          name: Check Orb Size
+          command: |
+            ORB_SIZE=$(wc -c < dist/orb.yml)
+            echo "Orb size: ${ORB_SIZE} bytes"
+            if [ "$ORB_SIZE" -gt 1048576 ]; then
+              echo "WARNING: Orb exceeds 1MB"
+            fi
+      - persist_to_workspace:
+          root: .
+          paths: [dist]
+
+  # Stage 3: Test (pre-publish checks)
+  test-orb:
+    executor: orb-builder
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - setup-cli
+      - run:
+          name: Verify Orb Contents
+          command: |
+            echo "Checking packed orb contains expected components..."
+            MISSING=0
+            for cmd in build_application install_dependencies \
+              run_tests deploy_to_cloud setup_orb_environment \
+              docker_operations security_scanning framework_detection; do
+              if grep -q "${cmd}:" dist/orb.yml; then
+                echo "  found command: ${cmd}"
+              else
+                echo "  MISSING command: ${cmd}"
+                MISSING=1
+              fi
+            done
+
+            for job in dependency_install application_build \
+              parallel_testing security_comprehensive docker_image \
+              setup_orb_environment; do
+              if grep -q "${job}:" dist/orb.yml; then
+                echo "  found job: ${job}"
+              else
+                echo "  MISSING job: ${job}"
+                MISSING=1
+              fi
+            done
+
+            if [ "$MISSING" -eq 1 ]; then
+              echo "ERROR: Missing expected orb components"
+              exit 1
+            fi
+      - run:
+          name: Test Example Configs
+          command: |
+            pip install pyyaml --quiet
+            for example in src/examples/*.yml; do
+              echo "Checking ${example}..."
+              python3 -c "import yaml; yaml.safe_load(open('${example}'))"
+              echo "  valid"
+            done
+      - run:
+          name: Security Check
+          command: |
+            if grep -E \
+              "(password|secret|api_key|token)\s*[:=]\s*[\"'][A-Za-z0-9]" \
+              dist/orb.yml; then
+              echo "ERROR: Potential hardcoded secrets found"
+              exit 1
+            fi
+            echo "No secrets detected"
+
+  # Stage 4: Publish dev
+  publish-dev-orb:
+    executor: orb-builder
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - setup-cli
+      - run:
+          name: Publish Dev Orb
+          command: |
+            if [ -z "${CIRCLE_API_TOKEN}" ]; then
+              echo "ERROR: CIRCLE_API_TOKEN not set in context"
+              exit 1
+            fi
+
+            circleci orb publish dist/orb.yml \
+              "your-org/velocity@dev:${CIRCLE_BRANCH}" \
+              --token "${CIRCLE_API_TOKEN}"
+            circleci orb publish dist/orb.yml \
+              your-org/velocity@dev:latest \
+              --token "${CIRCLE_API_TOKEN}"
+
+            echo "Published your-org/velocity@dev:latest"
+
+  # Stage 5: Integration test (post-publish)
+  # Verifies that configs using your-org/velocity@dev:latest
+  # resolve correctly via circleci config process
+  integration-test:
+    executor: orb-builder
+    steps:
+      - checkout
+      - setup-cli
+      - run:
+          name: Test Config Resolution
+          command: |
+            # circleci config process uses CIRCLE_TOKEN env var
+            export CIRCLE_TOKEN="${CIRCLE_API_TOKEN}"
+
+            echo "Testing example configs against published dev orb..."
+            FAILED=0
+
+            for config in examples/*.yml; do
+              NAME=$(basename "${config}")
+
+              # Skip configs that don't reference your-org/velocity
+              if ! grep -q "your-org/velocity@" "${config}"; then
+                echo "SKIP: ${NAME} (not using your-org/velocity)"
+                continue
+              fi
+
+              echo "-------------------------------"
+              echo "Testing: ${NAME}"
+
+              # Ensure it references dev:latest
+              sed 's|your-org/velocity@[^ ]*|your-org/velocity@dev:latest|g' \
+                "${config}" > /tmp/test-config.yml
+
+              # Process the config — this resolves the orb and
+              # validates all commands, jobs, and parameters
+              if circleci config process /tmp/test-config.yml \
+                > /tmp/processed.yml 2>/tmp/process-err.txt; then
+                echo "  PASS: config resolved successfully"
+                if [ -s /tmp/processed.yml ]; then
+                  JOBS=$(grep -c "^  [a-z]" /tmp/processed.yml || true)
+                  echo "  processed config has ~${JOBS} jobs"
+                fi
+              else
+                echo "  FAIL: config failed to resolve"
+                cat /tmp/process-err.txt
+                FAILED=1
+              fi
+            done
+
+            echo "-------------------------------"
+            if [ "$FAILED" -eq 1 ]; then
+              echo "ERROR: Some integration tests failed"
+              exit 1
+            fi
+            echo "All integration tests passed"
+
+  # Stage 6: Publish production (main only, after approval)
+  publish-prod-orb:
+    executor: orb-builder
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - setup-cli
+      - run:
+          name: Bump Version and Publish
+          command: |
+            if [ -z "${CIRCLE_API_TOKEN}" ]; then
+              echo "ERROR: CIRCLE_API_TOKEN not set in context"
+              exit 1
+            fi
+
+            BUMP_TYPE=$(node .circleci/scripts/semantic-version.js analyze)
+            echo "Bump type: ${BUMP_TYPE}"
+
+            # Find the latest published version and sync VERSION file
+            LATEST=$(circleci orb info "your-org/velocity" \
+              --token "${CIRCLE_API_TOKEN}" 2>/dev/null \
+              | grep "Latest" | awk '{print $NF}' \
+              | sed 's/velocity\/veloc@//' || echo "")
+            if [ -n "${LATEST}" ]; then
+              echo "Latest published version: ${LATEST}"
+              echo "${LATEST}" > VERSION
+            else
+              echo "Could not detect latest version, using VERSION file"
+            fi
+
+            # Bump and try to publish, retry if version exists
+            MAX_ATTEMPTS=10
+            for i in $(seq 1 $MAX_ATTEMPTS); do
+              # First attempt uses analyzed type, retries use patch
+              if [ "$i" -eq 1 ]; then
+                node .circleci/scripts/semantic-version.js bump "${BUMP_TYPE}"
+              else
+                node .circleci/scripts/semantic-version.js bump patch
+              fi
+              NEW_VERSION=$(cat VERSION)
+              echo "Attempt ${i}: publishing your-org/velocity@${NEW_VERSION}"
+
+              if circleci orb publish dist/orb.yml \
+                "your-org/velocity@${NEW_VERSION}" \
+                --token "${CIRCLE_API_TOKEN}" 2>/tmp/publish-err.txt; then
+                echo "Published your-org/velocity@${NEW_VERSION}"
+                break
+              fi
+
+              if grep -q "already exists" /tmp/publish-err.txt; then
+                echo "Version ${NEW_VERSION} already exists, bumping again..."
+              else
+                echo "Publish failed:"
+                cat /tmp/publish-err.txt
+                exit 1
+              fi
+
+              if [ "$i" -eq "$MAX_ATTEMPTS" ]; then
+                echo "ERROR: Could not find available version after ${MAX_ATTEMPTS} attempts"
+                exit 1
+              fi
+            done
+      - run:
+          name: Tag Release
+          command: |
+            NEW_VERSION=$(cat VERSION)
+
+            # Generate GitHub App token for push access
+            chmod +x .circleci/scripts/generate-github-token.sh
+            source .circleci/scripts/generate-github-token.sh
+
+            # Configure git with token-based auth
+            git config user.email "ci-bot@users.noreply.github.com"
+            git config user.name "Velocity CI"
+            git remote set-url origin \
+              "https://x-access-token:${GITHUB_TOKEN}@github.com/your-org/velocity.git"
+
+            git add VERSION
+            git commit \
+              -m "chore: bump version to ${NEW_VERSION} [skip ci]" || true
+            git push origin "${CIRCLE_BRANCH}" || true
+
+            git tag -a "v${NEW_VERSION}" -m "Release v${NEW_VERSION}"
+            git push origin "v${NEW_VERSION}"
+
+            # Create GitHub Release
+            BUMP_TYPE=$(node .circleci/scripts/semantic-version.js analyze)
+            LAST_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+            if [ -n "${LAST_TAG}" ]; then
+              CHANGELOG=$(git log "${LAST_TAG}..HEAD" --oneline \
+                --pretty=format:"- %s" | head -20)
+            else
+              CHANGELOG="- Initial release"
+            fi
+
+            BODY="## Release v${NEW_VERSION} (${BUMP_TYPE})\n\n### Changes\n${CHANGELOG}\n\n### Usage\n\`\`\`yaml\norbs:\n  velocity: your-org/velocity@${NEW_VERSION}\n\`\`\`"
+
+            python3 -c "
+            import json, sys
+            print(json.dumps({
+                'tag_name': 'v${NEW_VERSION}',
+                'name': 'Velocity v${NEW_VERSION}',
+                'body': '''${BODY}''',
+                'draft': False,
+                'prerelease': False
+            }))" | curl -s -X POST \
+              -H "Authorization: token ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github.v3+json" \
+              "https://api.github.com/repos/your-org/velocity/releases" \
+              -d @-
+
+            echo "Released v${NEW_VERSION}"

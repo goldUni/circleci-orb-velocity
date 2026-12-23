@@ -1,0 +1,48 @@
+---
+description: Deploy applications to Google Cloud Platform services
+parameters:
+  service_type:
+    type: enum
+    enum: [cloud-run, gke, app-engine, cloud-functions, gcs-static]
+    default: cloud-run
+    description: GCP service type for deployment
+  project_id:
+    type: string
+    default: ''
+    description: GCP project ID
+  region:
+    type: string
+    default: us-central1
+    description: GCP region for deployment
+  cluster_name:
+    type: string
+    default: ''
+    description: GKE cluster name
+  service_name:
+    type: string
+    default: ''
+    description: Cloud Run service name
+  function_name:
+    type: string
+    default: ''
+    description: Cloud Function name
+  docker_image:
+    type: string
+    default: ''
+    description: Docker image for deployment
+  app_name:
+    type: string
+    default: ${CIRCLE_PROJECT_REPONAME}
+    description: Application name
+executor: gcp_executor
+steps:
+  - checkout
+  - deploy_to_cloud:
+      cloud_provider: gcp
+      deployment_type: << parameters.service_type >>
+      app_name: << parameters.app_name >>
+      region: << parameters.region >>
+      gcp_project: << parameters.project_id >>
+      gcp_cluster: << parameters.cluster_name >>
+      gcp_service: << parameters.service_name >>
+      docker_image: << parameters.docker_image >>

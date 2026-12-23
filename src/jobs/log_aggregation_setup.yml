@@ -1,0 +1,71 @@
+---
+description: Setup centralized log aggregation and analysis
+parameters:
+  log_aggregator:
+    type: enum
+    enum:
+      - elasticsearch
+      - splunk
+      - fluentd
+      - logstash
+      - loki
+      - cloudwatch-logs
+    default: elasticsearch
+    description: Log aggregation service
+  log_format:
+    type: enum
+    enum: [json, text, structured]
+    default: json
+    description: Log output format
+  log_level:
+    type: enum
+    enum: [debug, info, warn, error, fatal]
+    default: info
+    description: Minimum log level to collect
+  enable_log_parsing:
+    type: boolean
+    default: true
+    description: Enable automatic log parsing and indexing
+  retention_policy:
+    type: string
+    default: 30d
+    description: Log retention policy
+  compression_enabled:
+    type: boolean
+    default: true
+    description: Enable log compression for storage
+  enable_alerting:
+    type: boolean
+    default: true
+    description: Enable log-based alerting
+  sensitive_data_masking:
+    type: boolean
+    default: true
+    description: Enable sensitive data masking in logs
+executor: default
+steps:
+  - checkout
+  - run:
+      name: Setup log aggregation
+      command: <<include(scripts/jobs/log_aggregation_setup/setup.sh)>>
+  - when:
+      condition: << parameters.enable_log_parsing >>
+      steps:
+        - run:
+            name: Configure log parsing
+            command: <<include(scripts/jobs/log_aggregation_setup/setup.sh)>>
+  - when:
+      condition: << parameters.enable_alerting >>
+      steps:
+        - run:
+            name: Configure log-based alerts
+            command: <<include(scripts/jobs/log_aggregation_setup/setup.sh)>>
+  - when:
+      condition: << parameters.sensitive_data_masking >>
+      steps:
+        - run:
+            name: Configure sensitive data masking
+            command: <<include(scripts/jobs/log_aggregation_setup/setup.sh)>>
+  - store_artifacts:
+      path: logging-config
+      destination: log-aggregation-config

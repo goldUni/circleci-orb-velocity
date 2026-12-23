@@ -1,0 +1,7 @@
+---
+description: |
+  Node.js executor with LTS runtime and package managers.
+  Includes npm, yarn, and common Node.js development tools.
+docker:
+  - image: cimg/node:lts
+resource_class: medium

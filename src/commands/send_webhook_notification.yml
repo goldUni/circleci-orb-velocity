@@ -1,0 +1,63 @@
+---
+description: Send webhook notifications for CI/CD events
+parameters:
+  webhook_url:
+    type: string
+    description: Webhook URL to send notification to
+  method:
+    type: enum
+    enum: [GET, POST, PUT, PATCH]
+    default: POST
+    description: HTTP method to use
+  headers:
+    type: string
+    default: ''
+    description: HTTP headers (JSON format)
+  payload:
+    type: string
+    default: ''
+    description: Request payload (JSON format)
+  webhook_format:
+    type: enum
+    enum: [json, form, raw]
+    default: json
+    description: Webhook payload format
+  timeout:
+    type: integer
+    default: 30
+    description: Request timeout in seconds
+  retry_count:
+    type: integer
+    default: 3
+    description: Number of retry attempts
+  include_build_info:
+    type: boolean
+    default: true
+    description: Include build information in payload
+steps:
+  - run:
+      name: Send Webhook Notification with Velocore
+      command: |
+        echo "Sending webhook notification with Velocore CLI..."
+
+        VELOCORE_CMD="velocore-monitor --notify webhook"
+        VELOCORE_CMD="$VELOCORE_CMD --url '<< parameters.webhook_url >>'"
+        VELOCORE_CMD="$VELOCORE_CMD --method << parameters.method >>"
+        VELOCORE_CMD="$VELOCORE_CMD --format << parameters.webhook_format >>"
+        VELOCORE_CMD="$VELOCORE_CMD --timeout << parameters.timeout >>s"
+        VELOCORE_CMD="$VELOCORE_CMD --retry-count << parameters.retry_count >>"
+
+        if [ -n "<< parameters.headers >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --headers '<< parameters.headers >>'"
+        fi
+
+        if [ -n "<< parameters.payload >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --payload '<< parameters.payload >>'"
+        fi
+
+        if << parameters.include_build_info >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --include-build-info"
+        fi
+
+        eval $VELOCORE_CMD
+        echo "✓ Webhook notification sent successfully"

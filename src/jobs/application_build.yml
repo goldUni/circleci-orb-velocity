@@ -1,0 +1,256 @@
+---
+description: Build application with automatic framework detection and optimization
+parameters:
+  framework:
+    type: string
+    default: "auto"
+    description: Framework type (auto-detected when set to 'auto')
+  build_command:
+    type: string
+    default: ""
+    description: Custom build command (overrides framework defaults)
+  working_directory:
+    type: string
+    default: "."
+    description: Working directory for build
+  enable_caching:
+    type: boolean
+    default: true
+    description: Enable dependency and build caching
+  cache_version:
+    type: string
+    default: v1
+    description: Cache version for cache busting
+  pre_build_steps:
+    type: string
+    default: ""
+    description: Commands to run before build
+  post_build_steps:
+    type: string
+    default: ""
+    description: Commands to run after build
+  store_artifacts:
+    type: boolean
+    default: true
+    description: Store build artifacts
+  artifact_path:
+    type: string
+    default: ""
+    description: Path to build artifacts (auto-detected if empty)
+  environment_variables:
+    type: string
+    default: ""
+    description: Environment variables for build (KEY=value format)
+docker:
+  - image: cimg/base:current
+resource_class: small
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - run:
+      name: Install Language Toolchain
+      command: |
+        echo "Installing toolchain for framework: << parameters.framework >>"
+        echo "Checking for project files to determine required toolchains..."
+
+        # Install Go if go.mod exists (regardless of framework parameter)
+        if [ -f "go.mod" ] || [ -f "go.sum" ] || [ "<< parameters.framework >>" = "go" ]; then
+          echo "Go project detected, installing Go..."
+          if ! command -v go &> /dev/null; then
+            GO_VERSION="1.21.0"
+            echo "Downloading Go ${GO_VERSION}..."
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -xzC /usr/local
+
+            # Ensure BASH_ENV exists
+            if [ -z "$BASH_ENV" ]; then
+              export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+            fi
+
+            # Add Go to PATH permanently
+            echo 'export PATH=$PATH:/usr/local/go/bin' >> $BASH_ENV
+            export PATH=$PATH:/usr/local/go/bin
+
+            # Verify Go installation
+            go version
+            echo "✓ Go installed successfully"
+          else
+            echo "✓ Go already installed: $(go version)"
+          fi
+        fi
+
+        # Install Node.js if package.json exists or framework is nodejs
+        if [ -f "package.json" ] \
+          || [ "<< parameters.framework >>" = "nodejs" ] \
+          || [ "<< parameters.framework >>" = "node" ]; then
+          echo "Node.js project detected, installing Node.js..."
+          if ! command -v node &> /dev/null; then
+            echo "Setting up Node.js 22.x repository..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+            echo "Installing Node.js..."
+            sudo apt-get install -y nodejs
+
+            # Verify installation
+            node --version
+            npm --version
+            echo "✓ Node.js installed successfully"
+          else
+            echo "✓ Node.js already installed: $(node --version)"
+          fi
+
+          # Install yarn if not available
+          if ! command -v yarn &> /dev/null; then
+            echo "Installing yarn..."
+            sudo npm install -g yarn
+            yarn --version
+            echo "✓ Yarn installed successfully"
+          else
+            echo "✓ Yarn already installed: $(yarn --version)"
+          fi
+        fi
+
+        # Handle other framework-specific installations
+        case "<< parameters.framework >>" in
+          "python")
+            echo "Python should already be available..."
+            python3 --version
+            ;;
+          "java")
+            echo "Installing Java..."
+            if ! command -v java &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y openjdk-17-jdk
+              java -version
+            fi
+            ;;
+          "ruby")
+            echo "Installing Ruby..."
+            if ! command -v ruby &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y ruby-full
+              ruby --version
+            fi
+            ;;
+          "rust")
+            echo "Installing Rust..."
+            if ! command -v cargo &> /dev/null; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+              source ~/.cargo/env
+              rustc --version
+            fi
+            ;;
+          "go"|"nodejs"|"node")
+            echo "Framework << parameters.framework >> - already handled above"
+            ;;
+          "auto")
+            echo "Framework auto-detection enabled - installed toolchains based on project files"
+            ;;
+          *)
+            echo "Framework: << parameters.framework >> - no specific toolchain installation needed"
+            ;;
+        esac
+
+        echo "✓ Toolchain setup complete"
+  - when:
+      condition: << parameters.enable_caching >>
+      steps:
+        - run:
+            name: Prepare cache key
+            command: |
+              # Generate cache key based on dependency definition files
+              echo "Generating cache key from dependency files..."
+
+              if [ -f "package.json" ]; then
+                echo "Using package.json for cache key"
+                cp package.json .cache-key-file
+              elif [ -f "requirements.txt" ]; then
+                echo "Using requirements.txt for cache key"
+                cp requirements.txt .cache-key-file
+              elif [ -f "pyproject.toml" ]; then
+                echo "Using pyproject.toml for cache key"
+                cp pyproject.toml .cache-key-file
+              elif [ -f "pom.xml" ]; then
+                echo "Using pom.xml for cache key"
+                cp pom.xml .cache-key-file
+              elif [ -f "build.gradle" ]; then
+                echo "Using build.gradle for cache key"
+                cp build.gradle .cache-key-file
+              elif [ -f "go.mod" ]; then
+                echo "Using go.mod for cache key"
+                cp go.mod .cache-key-file
+              elif [ -f "Gemfile" ]; then
+                echo "Using Gemfile for cache key"
+                cp Gemfile .cache-key-file
+              elif ls *.csproj 1> /dev/null 2>&1; then
+                echo "Using .csproj files for cache key"
+                cat *.csproj > .cache-key-file
+              else
+                echo "No dependency file found, using timestamp"
+                date +%Y%m%d > .cache-key-file
+              fi
+        - restore_cache:
+            keys:
+              - deps-<< parameters.framework >>-<< parameters.cache_version >>-{{ checksum ".cache-key-file" }}
+              - deps-<< parameters.framework >>-<< parameters.cache_version >>-
+  - when:
+      condition: << parameters.pre_build_steps >>
+      steps:
+        - run:
+            name: Pre-build steps
+            command: << parameters.pre_build_steps >>
+  - when:
+      condition: << parameters.working_directory >>
+      steps:
+        - run:
+            name: Change working directory
+            command: cd << parameters.working_directory >>
+  - when:
+      condition: << parameters.environment_variables >>
+      steps:
+        - run:
+            name: Set environment variables
+            command: |
+              IFS=' ' read -ra VARS \<<< "<< parameters.environment_variables >>"
+              for var in "${VARS[@]}"; do
+                echo "export $var" >> $BASH_ENV
+              done
+  - build_application:
+      framework: << parameters.framework >>
+      build_command: << parameters.build_command >>
+      enable_optimization: true
+      generate_artifacts: << parameters.store_artifacts >>
+  - when:
+      condition: << parameters.post_build_steps >>
+      steps:
+        - run:
+            name: Post-build steps
+            command: << parameters.post_build_steps >>
+  - when:
+      condition: << parameters.enable_caching >>
+      steps:
+        - save_cache:
+            key: deps-<< parameters.framework >>-<< parameters.cache_version >>-{{ checksum ".cache-key-file" }}
+            paths:
+              - node_modules
+              - ~/.npm
+              - ~/.cache
+              - ~/.cache/yarn
+              - ~/.pnpm-store
+  - when:
+      condition: << parameters.store_artifacts >>
+      steps:
+        - when:
+            condition: << parameters.artifact_path >>
+            steps:
+              - store_artifacts:
+                  path: << parameters.artifact_path >>
+                  destination: build-artifacts
+        - unless:
+            condition: << parameters.artifact_path >>
+            steps:
+              - store_artifacts:
+                  path: dist
+                  destination: build-artifacts
+              - store_artifacts:
+                  path: build
+                  destination: build-artifacts

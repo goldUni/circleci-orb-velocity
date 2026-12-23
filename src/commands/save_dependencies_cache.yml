@@ -1,0 +1,46 @@
+---
+description: Save framework-specific dependency cache
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (leave empty for auto-detection)
+  cache_version:
+    type: string
+    default: v1
+    description: Cache version key
+  cleanup_old_cache:
+    type: boolean
+    default: true
+    description: Cleanup old cache entries
+  max_cache_age_days:
+    type: integer
+    default: 7
+    description: Maximum age of cache entries to keep
+steps:
+  - run:
+      name: Save Dependencies Cache with Velocore
+      command: |
+        echo "Saving dependencies cache with Velocore CLI..."
+
+        # Build velocore deps cache save command
+        VELOCORE_CMD="velocore-deps --save-cache"
+
+        # Add framework parameter
+        if [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        fi
+
+        # Add cache version
+        VELOCORE_CMD="$VELOCORE_CMD --cache-version << parameters.cache_version >>"
+
+        # Add cleanup options
+        if << parameters.cleanup_old_cache >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --cleanup-old-cache"
+          VELOCORE_CMD="$VELOCORE_CMD --max-cache-age << parameters.max_cache_age_days >>d"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Dependencies cache saved successfully"

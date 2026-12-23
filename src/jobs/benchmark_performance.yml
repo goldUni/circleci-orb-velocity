@@ -1,0 +1,218 @@
+---
+description: Comprehensive performance benchmarking and optimization analysis
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Application framework for performance context
+  benchmark_type:
+    type: enum
+    enum: [build, runtime, memory, cpu, network, database, all]
+    default: all
+    description: Type of performance benchmark to run
+  baseline_comparison:
+    type: boolean
+    default: true
+    description: Compare against performance baseline
+  baseline_branch:
+    type: string
+    default: main
+    description: Branch to use as performance baseline
+  performance_threshold:
+    type: string
+    default: 10%
+    description: Performance degradation threshold percentage
+  enable_profiling:
+    type: boolean
+    default: true
+    description: Enable detailed performance profiling
+  track_memory_usage:
+    type: boolean
+    default: true
+    description: Track memory usage during benchmarks
+  track_cpu_usage:
+    type: boolean
+    default: true
+    description: Track CPU usage during benchmarks
+  generate_flamegraphs:
+    type: boolean
+    default: false
+    description: Generate flame graphs for performance analysis
+  optimization_suggestions:
+    type: boolean
+    default: true
+    description: Generate performance optimization suggestions
+docker:
+  - image: cimg/base:current
+resource_class: small
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - run:
+      name: Install Language Toolchain
+      command: |
+        echo "Installing toolchain for framework: << parameters.framework >>"
+        echo "Checking for project files to determine required toolchains..."
+
+        # Install Go if go.mod exists (regardless of framework parameter)
+        if [ -f "go.mod" ] || [ -f "go.sum" ] || [ "<< parameters.framework >>" = "go" ]; then
+          echo "Go project detected, installing Go..."
+          if ! command -v go &> /dev/null; then
+            GO_VERSION="1.21.0"
+            echo "Downloading Go ${GO_VERSION}..."
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -xzC /usr/local
+
+            # Ensure BASH_ENV exists
+            if [ -z "$BASH_ENV" ]; then
+              export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+            fi
+
+            # Add Go to PATH permanently
+            echo 'export PATH=$PATH:/usr/local/go/bin' >> $BASH_ENV
+            export PATH=$PATH:/usr/local/go/bin
+
+            # Verify Go installation
+            go version
+            echo "✓ Go installed successfully"
+          else
+            echo "✓ Go already installed: $(go version)"
+          fi
+        fi
+
+        # Install Node.js if package.json exists or framework is nodejs
+        if [ -f "package.json" ] \
+          || [ "<< parameters.framework >>" = "nodejs" ] \
+          || [ "<< parameters.framework >>" = "node" ]; then
+          echo "Node.js project detected, installing Node.js..."
+          if ! command -v node &> /dev/null; then
+            echo "Setting up Node.js 22.x repository..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+            echo "Installing Node.js..."
+            sudo apt-get install -y nodejs
+
+            # Verify installation
+            node --version
+            npm --version
+            echo "✓ Node.js installed successfully"
+          else
+            echo "✓ Node.js already installed: $(node --version)"
+          fi
+        fi
+
+        # Handle other framework-specific installations
+        case "<< parameters.framework >>" in
+          "python")
+            echo "Python should already be available..."
+            python3 --version
+            ;;
+          "java")
+            echo "Installing Java..."
+            if ! command -v java &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y openjdk-17-jdk
+              java -version
+            fi
+            ;;
+          "ruby")
+            echo "Installing Ruby..."
+            if ! command -v ruby &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y ruby-full
+              ruby --version
+            fi
+            ;;
+          "rust")
+            echo "Installing Rust..."
+            if ! command -v cargo &> /dev/null; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+              source ~/.cargo/env
+              rustc --version
+            fi
+            ;;
+          "go"|"nodejs"|"node")
+            echo "Framework << parameters.framework >> - already handled above"
+            ;;
+          "auto")
+            echo "Framework auto-detection enabled - installed toolchains based on project files"
+            ;;
+          *)
+            echo "Framework: << parameters.framework >> - no specific toolchain installation needed"
+            ;;
+        esac
+
+        echo "✓ Toolchain setup complete"
+  - run:
+      name: Setup performance benchmarking
+      command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - when:
+      condition: << parameters.baseline_comparison >>
+      steps:
+        - run:
+            name: Prepare baseline comparison
+            command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - performance_monitoring:
+      track_build_time: true
+      track_test_time: true
+      track_memory_usage: << parameters.track_memory_usage >>
+      track_cpu_usage: << parameters.track_cpu_usage >>
+      enable_profiling: << parameters.enable_profiling >>
+      benchmark_type: << parameters.benchmark_type >>
+      performance_threshold: << parameters.performance_threshold >>
+  - when:
+      condition:
+        or:
+          - equal: [build, << parameters.benchmark_type >>]
+          - equal: [all, << parameters.benchmark_type >>]
+      steps:
+        - run:
+            name: Build performance benchmark
+            command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - when:
+      condition:
+        or:
+          - equal: [runtime, << parameters.benchmark_type >>]
+          - equal: [all, << parameters.benchmark_type >>]
+      steps:
+        - run:
+            name: Runtime performance benchmark
+            command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - when:
+      condition:
+        or:
+          - equal: [memory, << parameters.benchmark_type >>]
+          - equal: [all, << parameters.benchmark_type >>]
+      steps:
+        - run:
+            name: Memory usage benchmark
+            command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - when:
+      condition: << parameters.generate_flamegraphs >>
+      steps:
+        - run:
+            name: Generate performance flame graphs
+            command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - when:
+      condition: << parameters.baseline_comparison >>
+      steps:
+        - run:
+            name: Compare with baseline performance
+            command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - when:
+      condition: << parameters.optimization_suggestions >>
+      steps:
+        - run:
+            name: Generate optimization suggestions
+            command: <<include(scripts/jobs/benchmark_performance/setup.sh)>>
+  - store_artifacts:
+      path: performance-results.txt
+      destination: performance-benchmarks
+  - store_artifacts:
+      path: optimization_suggestions
+      destination: performance-optimization
+  - when:
+      condition: << parameters.generate_flamegraphs >>
+      steps:
+        - store_artifacts:
+            path: flamegraphs
+            destination: performance-flamegraphs

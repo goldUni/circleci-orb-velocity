@@ -1,0 +1,7 @@
+---
+description: |
+  Go executor with Go 1.21 runtime and build tools.
+  Includes Go compiler, modules support, and common development utilities.
+docker:
+  - image: cimg/go:1.21
+resource_class: medium

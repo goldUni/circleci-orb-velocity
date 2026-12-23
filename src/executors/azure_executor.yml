@@ -1,0 +1,8 @@
+---
+description: >
+  Executor for Azure-based operations with Azure CLI pre-installed.
+  Provides tools for deploying to Azure services including AKS, App Service,
+  Container Instances, Functions, and VM deployments.
+docker:
+  - image: cimg/azure:2024.03
+resource_class: medium

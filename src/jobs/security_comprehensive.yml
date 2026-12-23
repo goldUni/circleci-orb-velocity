@@ -1,0 +1,177 @@
+---
+description: Complete security scanning suite including SAST, DAST, dependency, and
+  secrets scanning
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Application framework for context-aware scanning
+  enable_sast:
+    type: boolean
+    default: true
+    description: Enable Static Application Security Testing
+  enable_dast:
+    type: boolean
+    default: false
+    description: Enable Dynamic Application Security Testing
+  enable_dependency_scan:
+    type: boolean
+    default: true
+    description: Enable dependency vulnerability scanning
+  enable_secrets_scan:
+    type: boolean
+    default: true
+    description: Enable secrets detection scanning
+  enable_license_scan:
+    type: boolean
+    default: true
+    description: Enable license compliance scanning
+  enable_container_scan:
+    type: boolean
+    default: false
+    description: Enable container image vulnerability scanning
+  docker_image:
+    type: string
+    default: ''
+    description: Docker image to scan (for container scanning)
+  fail_on_high:
+    type: boolean
+    default: true
+    description: Fail build on high severity vulnerabilities
+  fail_on_medium:
+    type: boolean
+    default: false
+    description: Fail build on medium severity vulnerabilities
+  generate_report:
+    type: boolean
+    default: true
+    description: Generate comprehensive security report
+  upload_results:
+    type: boolean
+    default: true
+    description: Upload scan results as artifacts
+docker:
+  - image: cimg/base:current
+resource_class: small
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - run:
+      name: Install Language Toolchain
+      command: |
+        echo "Installing toolchain for framework: << parameters.framework >>"
+        echo "Checking for project files to determine required toolchains..."
+
+        # Install Go if go.mod exists (regardless of framework parameter)
+        if [ -f "go.mod" ] || [ -f "go.sum" ] || [ "<< parameters.framework >>" = "go" ]; then
+          echo "Go project detected, installing Go..."
+          if ! command -v go &> /dev/null; then
+            GO_VERSION="1.21.0"
+            echo "Downloading Go ${GO_VERSION}..."
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -xzC /usr/local
+
+            # Ensure BASH_ENV exists
+            if [ -z "$BASH_ENV" ]; then
+              export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+            fi
+
+            # Add Go to PATH permanently
+            echo 'export PATH=$PATH:/usr/local/go/bin' >> $BASH_ENV
+            export PATH=$PATH:/usr/local/go/bin
+
+            # Verify Go installation
+            go version
+            echo "✓ Go installed successfully"
+          else
+            echo "✓ Go already installed: $(go version)"
+          fi
+        fi
+
+        # Install Node.js if package.json exists or framework is nodejs
+        if [ -f "package.json" ] \
+          || [ "<< parameters.framework >>" = "nodejs" ] \
+          || [ "<< parameters.framework >>" = "node" ]; then
+          echo "Node.js project detected, installing Node.js..."
+          if ! command -v node &> /dev/null; then
+            echo "Setting up Node.js 22.x repository..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+            echo "Installing Node.js..."
+            sudo apt-get install -y nodejs
+
+            # Verify installation
+            node --version
+            npm --version
+            echo "✓ Node.js installed successfully"
+          else
+            echo "✓ Node.js already installed: $(node --version)"
+          fi
+        fi
+
+        echo "✓ Toolchain setup complete"
+  - run:
+      name: Setup security scanning tools
+      command: <<include(scripts/jobs/security_comprehensive/generate_report.sh)>>
+  - when:
+      condition: << parameters.enable_sast >>
+      steps:
+        - security_scanning:
+            scan_type: sast
+            framework: << parameters.framework >>
+            fail_on_high: << parameters.fail_on_high >>
+            fail_on_medium: << parameters.fail_on_medium >>
+            output_format: json
+  - when:
+      condition: << parameters.enable_dependency_scan >>
+      steps:
+        - security_scanning:
+            scan_type: dependency
+            framework: << parameters.framework >>
+            fail_on_high: << parameters.fail_on_high >>
+            fail_on_medium: << parameters.fail_on_medium >>
+            output_format: json
+  - when:
+      condition: << parameters.enable_secrets_scan >>
+      steps:
+        - security_scanning:
+            scan_type: secrets
+            framework: << parameters.framework >>
+            fail_on_high: << parameters.fail_on_high >>
+            output_format: json
+  - when:
+      condition: << parameters.enable_license_scan >>
+      steps:
+        - security_scanning:
+            scan_type: license
+            framework: << parameters.framework >>
+            fail_on_high: false
+            output_format: json
+  - when:
+      condition: << parameters.enable_container_scan >>
+      steps:
+        - security_scanning:
+            scan_type: container
+            docker_image: << parameters.docker_image >>
+            fail_on_high: << parameters.fail_on_high >>
+            fail_on_medium: << parameters.fail_on_medium >>
+            output_format: json
+  - when:
+      condition: << parameters.enable_dast >>
+      steps:
+        - run:
+            name: DAST Scanning
+            command: <<include(scripts/jobs/security_comprehensive/generate_report.sh)>>
+  - when:
+      condition: << parameters.generate_report >>
+      steps:
+        - run:
+            name: Generate security report
+            command: <<include(scripts/jobs/security_comprehensive/generate_report.sh)>>
+  - when:
+      condition: << parameters.upload_results >>
+      steps:
+        - store_artifacts:
+            path: security-reports
+            destination: security-scan-results
+        - store_test_results:
+            path: security-reports

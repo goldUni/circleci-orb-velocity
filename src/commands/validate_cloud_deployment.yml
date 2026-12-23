@@ -1,0 +1,55 @@
+---
+description: |
+  Validate a cloud deployment by running health checks and smoke tests.
+parameters:
+  cloud_provider:
+    type: enum
+    enum: [aws, gcp, azure]
+    description: Cloud provider to validate
+  deployment_type:
+    type: string
+    description: Type of deployment to validate
+  health_check_url:
+    type: string
+    default: ''
+    description: URL to check for health status
+  expected_status:
+    type: integer
+    default: 200
+    description: Expected HTTP status code
+  timeout:
+    type: integer
+    default: 300
+    description: Timeout in seconds for validation
+steps:
+  - run:
+      name: Validate Deployment with Velocore
+      command: |
+        echo "Validating cloud deployment with Velocore CLI..."
+
+        # Build velocore deploy validate command
+        VELOCORE_CMD="velocore-deploy --validate"
+
+        # Add cloud provider
+        VELOCORE_CMD="$VELOCORE_CMD --provider << parameters.cloud_provider >>"
+
+        # Add deployment type
+        if [ -n "<< parameters.deployment_type >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --deployment-type << parameters.deployment_type >>"
+        fi
+
+        # Add health check URL
+        if [ -n "<< parameters.health_check_url >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --health-check-url '<< parameters.health_check_url >>'"
+        fi
+
+        # Add expected status
+        VELOCORE_CMD="$VELOCORE_CMD --expected-status << parameters.expected_status >>"
+
+        # Add timeout
+        VELOCORE_CMD="$VELOCORE_CMD --timeout << parameters.timeout >>s"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Deployment validation completed successfully"

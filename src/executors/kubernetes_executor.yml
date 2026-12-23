@@ -1,0 +1,5 @@
+---
+description: Executor with kubectl and Kubernetes tools pre-installed
+docker:
+  - image: cimg/base:2024.01
+resource_class: medium

@@ -1,0 +1,84 @@
+---
+description: Comprehensive application health monitoring and alerting
+parameters:
+  health_check_interval:
+    type: string
+    default: 30s
+    description: Health check execution interval
+  health_check_timeout:
+    type: string
+    default: 10s
+    description: Health check timeout
+  endpoints_to_monitor:
+    type: string
+    default: /health,/ready,/live
+    description: Comma-separated list of health endpoints
+  dependency_checks:
+    type: boolean
+    default: true
+    description: Include dependency health checks
+  database_health:
+    type: boolean
+    default: true
+    description: Monitor database connectivity
+  external_service_health:
+    type: boolean
+    default: true
+    description: Monitor external service dependencies
+  enable_synthetic_monitoring:
+    type: boolean
+    default: false
+    description: Enable synthetic transaction monitoring
+  alert_on_failure:
+    type: boolean
+    default: true
+    description: Send alerts on health check failures
+  escalation_policy:
+    type: string
+    default: immediate
+    description: Alert escalation policy (immediate, escalated, delayed)
+  recovery_validation:
+    type: boolean
+    default: true
+    description: Validate recovery after health check failures
+executor: default
+steps:
+  - checkout
+  - run:
+      name: Setup health monitoring
+      command: <<include(scripts/jobs/health_monitoring/setup.sh)>>
+  - run:
+      name: Configure health check endpoints
+      command: <<include(scripts/jobs/health_monitoring/setup.sh)>>
+  - when:
+      condition: << parameters.dependency_checks >>
+      steps:
+        - run:
+            name: Configure dependency health checks
+            command: <<include(scripts/jobs/health_monitoring/setup.sh)>>
+  - when:
+      condition: << parameters.enable_synthetic_monitoring >>
+      steps:
+        - run:
+            name: Configure synthetic monitoring
+            command: <<include(scripts/jobs/health_monitoring/setup.sh)>>
+  - when:
+      condition: << parameters.alert_on_failure >>
+      steps:
+        - run:
+            name: Configure health monitoring alerts
+            command: <<include(scripts/jobs/health_monitoring/setup.sh)>>
+  - health_check:
+      endpoint_url: << parameters.endpoints_to_monitor >>
+      timeout_seconds: 30
+      retry_attempts: 3
+      check_dependencies: << parameters.dependency_checks >>
+  - when:
+      condition: << parameters.recovery_validation >>
+      steps:
+        - run:
+            name: Validate recovery mechanisms
+            command: <<include(scripts/jobs/health_monitoring/setup.sh)>>
+  - store_artifacts:
+      path: health-monitoring
+      destination: health-monitoring-config

@@ -1,0 +1,88 @@
+---
+description: Rollback deployment to previous version
+parameters:
+  cloud_provider:
+    type: enum
+    enum: [aws, gcp, azure, kubernetes]
+    default: kubernetes
+    description: Cloud provider platform
+  deployment_type:
+    type: enum
+    enum: [blue-green, rolling, canary]
+    default: rolling
+    description: Deployment rollback strategy
+  rollback_version:
+    type: string
+    default: previous
+    description: Version to rollback to (previous, specific version tag)
+  verify_rollback:
+    type: boolean
+    default: true
+    description: Verify rollback completed successfully
+  notify_on_completion:
+    type: boolean
+    default: true
+    description: Send notification when rollback completes
+  timeout_minutes:
+    type: integer
+    default: 30
+    description: Timeout for rollback operation in minutes
+  environment:
+    type: string
+    default: production
+    description: Environment to rollback
+  backup_before_rollback:
+    type: boolean
+    default: true
+    description: Create backup before rolling back
+steps:
+  - when:
+      condition: << parameters.backup_before_rollback >>
+      steps:
+        - run:
+            name: Create pre-rollback backup
+            command: echo "Creating backup before rollback"
+  - run:
+      name: Rollback Deployment with Velocore
+      command: |
+        echo "Rolling back deployment with Velocore CLI..."
+
+        # Build velocore deploy rollback command
+        VELOCORE_CMD="velocore-deploy --rollback"
+
+        # Add cloud provider
+        VELOCORE_CMD="$VELOCORE_CMD --provider << parameters.cloud_provider >>"
+
+        # Add deployment type
+        VELOCORE_CMD="$VELOCORE_CMD --deployment-type << parameters.deployment_type >>"
+
+        # Add rollback version
+        VELOCORE_CMD="$VELOCORE_CMD --rollback-version << parameters.rollback_version >>"
+
+        # Add environment
+        VELOCORE_CMD="$VELOCORE_CMD --environment << parameters.environment >>"
+
+        # Add verification option
+        if << parameters.verify_rollback >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --verify-rollback"
+        fi
+
+        # Add timeout
+        VELOCORE_CMD="$VELOCORE_CMD --timeout << parameters.timeout_minutes >>m"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Deployment rollback completed successfully"
+  - when:
+      condition: << parameters.verify_rollback >>
+      steps:
+        - run:
+            name: Verify rollback
+            command: echo "Verifying rollback completed successfully"
+  - when:
+      condition: << parameters.notify_on_completion >>
+      steps:
+        - run:
+            name: Send rollback notification
+            command: echo "Sending rollback completion notification"

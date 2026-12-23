@@ -1,0 +1,63 @@
+---
+description: Validate installed dependencies
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (leave empty for auto-detection)
+  check_security:
+    type: boolean
+    default: true
+    description: Check for security vulnerabilities
+  check_outdated:
+    type: boolean
+    default: true
+    description: Check for outdated dependencies
+  fail_on_issues:
+    type: boolean
+    default: false
+    description: Fail build if validation issues found
+steps:
+  - run:
+      name: Validate Dependencies with Velocore
+      command: |
+        echo "Validating dependencies with Velocore CLI..."
+
+        # Build velocore deps validate command
+        VELOCORE_CMD="velocore-deps --validate"
+
+        # Add framework parameter
+        if [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        fi
+
+        # Add security check
+        if << parameters.check_security >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --security-check"
+        fi
+
+        # Add outdated check
+        if << parameters.check_outdated >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --outdated-check"
+        fi
+
+        # Add fail on issues option
+        if << parameters.fail_on_issues >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --fail-on-issues"
+        fi
+
+        # Generate validation report
+        VELOCORE_CMD="$VELOCORE_CMD --output-file dependency-validation.json"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        # Display summary
+        if [ -f "dependency-validation.json" ]; then
+          echo "✓ Dependency validation completed - report saved to dependency-validation.json"
+        fi
+
+        echo "✓ Dependencies validation completed successfully"
+  - store_artifacts:
+      path: ./dependency-validation.json
+      destination: dependency-validation/

@@ -1,0 +1,7 @@
+---
+description: |
+  Executor for .NET applications with .NET SDK pre-installed.
+  Provides tools for building and deploying .NET Core and .NET Framework applications.
+docker:
+  - image: cimg/dotnet:8.0
+resource_class: medium

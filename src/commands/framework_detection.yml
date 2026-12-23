@@ -1,0 +1,79 @@
+---
+description: Detect project framework and configuration
+parameters:
+  framework:
+    type: string
+    default: ''
+    description: Framework type (auto-detected if empty)
+  scan_depth:
+    type: integer
+    default: 3
+    description: Directory depth to scan for framework detection
+  include_dependencies:
+    type: boolean
+    default: true
+    description: Include dependency analysis in detection
+  cache_results:
+    type: boolean
+    default: true
+    description: Cache detection results for faster subsequent runs
+  config_files:
+    type: string
+    default: ''
+    description: Comma-separated list of config files to check
+  exclude_dirs:
+    type: string
+    default: node_modules,.git,dist,build
+    description: Directories to exclude from scanning
+steps:
+  - run:
+      name: Detect Project Framework with Velocore
+      command: |
+        echo "Detecting project framework with Velocore CLI..."
+
+        # Build velocore framework detection command
+        VELOCORE_CMD="velocore-deps --detect-framework"
+
+        # Add scan depth parameter
+        VELOCORE_CMD="$VELOCORE_CMD --scan-depth << parameters.scan_depth >>"
+
+        # Add include dependencies option
+        if << parameters.include_dependencies >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --analyze-dependencies"
+        fi
+
+        # Add config files if specified
+        if [ -n "<< parameters.config_files >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --config-files '<< parameters.config_files >>'"
+        fi
+
+        # Add exclude directories
+        if [ -n "<< parameters.exclude_dirs >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --exclude-dirs '<< parameters.exclude_dirs >>'"
+        fi
+
+        # Output detection results to JSON file
+        VELOCORE_CMD="$VELOCORE_CMD --output-format json --output-file framework-detection.json"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        # Display results
+        echo "✓ Framework detection completed:"
+        cat framework-detection.json | jq -r '.detected_framework // "Unknown framework"'
+
+        echo "✓ Framework detection completed successfully"
+  - when:
+      condition: << parameters.cache_results >>
+      steps:
+        - store_artifacts:
+            path: ./framework-detection.json
+            destination: framework-detection
+  - when:
+      condition: << parameters.include_dependencies >>
+      steps:
+        - run:
+            name: Additional Dependency Analysis
+            command: |
+              echo "Performing additional dependency analysis with Velocore..."
+              velocore-deps --analyze --security-check --license-check

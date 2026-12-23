@@ -1,0 +1,243 @@
+---
+# Complete CI/CD workflow example using the enhanced ECR functionality
+# This replaces manual ECR setup with the new built-in ECR authentication
+
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+# Define workflows
+workflows:
+  version: 2
+  
+  # Main CI/CD workflow
+  build-test-deploy:
+    jobs:
+      # Setup and framework detection
+      - velocity/setup_orb_environment:
+          name: setup-environment
+          python_version: "3.9"
+      
+      # Dependency management
+      - velocity/dependency_install:
+          name: install-dependencies
+          framework: nodejs
+          cache_version: v1
+          analyze_dependencies: true
+          requires:
+            - setup-environment
+      
+      # Build application
+      - velocity/application_build:
+          name: build-app
+          framework: nodejs
+          build_command: "npm run build"
+          enable_caching: true
+          store_artifacts: true
+          requires:
+            - install-dependencies
+      
+      # Security scanning
+      - velocity/security_comprehensive:
+          name: security-scan
+          framework: nodejs
+          enable_sast: true
+          enable_dependency_scan: true
+          enable_secrets_scan: true
+          fail_on_high: true
+          fail_on_medium: false
+          requires:
+            - build-app
+      
+      # Parallel testing
+      - velocity/parallel_testing:
+          name: test-parallel
+          framework: nodejs
+          test_pattern: "**/*.test.*"
+          test_parallelism: 4
+          test_splitting_strategy: historical
+          requires:
+            - build-app
+
+      # Docker image build and push to ECR (ENHANCED VERSION)
+      - velocity/docker_image:
+          name: build-docker
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          dockerfile_path: "Dockerfile"
+          framework: "nodejs"
+          auto_generate: false
+          multi_platform: true
+          # NEW ECR FEATURES (replaces all manual ECR setup!)
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          create_repository: true           # Auto-create ECR repo
+          repository_lifecycle_policy: |
+            {
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 10 images per branch",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 10
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }
+          requires:
+            - test-parallel
+            - security-scan
+      
+      # Push additional tags using docker_operations
+      - velocity/docker_image:
+          name: tag-and-push-latest
+          operation: push
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-latest"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          requires:
+            - build-docker
+      
+      # Push as latest for main branch only
+      - velocity/docker_image:
+          name: tag-as-latest
+          operation: push
+          image_name: "my-nodejs-app" 
+          image_tag: "latest"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          requires:
+            - build-docker
+          filters:
+            branches:
+              only: main
+      
+      # Deploy to staging
+      - velocity/aws_deployment:
+          name: deploy-staging
+          service_type: ecs
+          app_name: "my-nodejs-app"
+          environment: staging
+          aws_region: us-east-1
+          docker_image: "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/my-nodejs-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "staging-cluster"
+          service_name: "my-nodejs-app-staging"
+          requires:
+            - tag-and-push-latest
+          filters:
+            branches:
+              only:
+                - develop
+                - staging
+      
+      # Deploy to production with cross-account ECR
+      - velocity/docker_image:
+          name: push-to-production-ecr
+          operation: push
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          # Cross-account ECR push with IAM role
+          enable_ecr: true
+          aws_account_id: "${PROD_AWS_ACCOUNT_ID}"    # Different account!
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${PROD_AWS_ACCOUNT_ID}:role/CircleCI-Production-ECR"
+          ecr_repository_name: "production-nodejs-app"
+          create_repository: true
+          requires:
+            - tag-as-latest
+          filters:
+            branches:
+              only: main
+      
+      # Manual approval for production deployment
+      - hold-for-approval:
+          type: approval
+          requires:
+            - push-to-production-ecr
+          filters:
+            branches:
+              only: main
+      
+      - velocity/aws_deployment:
+          name: deploy-production
+          service_type: ecs
+          app_name: "my-nodejs-app"
+          environment: production
+          aws_region: us-east-1
+          docker_image: "${PROD_AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/production-nodejs-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "production-cluster"
+          service_name: "my-nodejs-app-production"
+          requires:
+            - hold-for-approval
+          filters:
+            branches:
+              only: main
+
+  # Release workflow (triggered by version tags)
+  release-workflow:
+    jobs:
+      - velocity/setup_orb_environment:
+          name: setup-release-env
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+
+      - velocity/docker_image:
+          name: build-release-image
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_TAG}"
+          framework: "nodejs"
+          multi_platform: true
+          enable_ecr: true
+          aws_account_id: "${PROD_AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${PROD_AWS_ACCOUNT_ID}:role/CircleCI-Production-ECR"
+          ecr_repository_name: "production-nodejs-app"
+          requires:
+            - setup-release-env
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+
+# Key Benefits of the Enhanced ECR Integration:
+#
+# ✅ BEFORE (Manual ECR Setup):
+#    - 15+ lines of pre_steps for AWS config and ECR login
+#    - Manual repository creation
+#    - Complex credential management
+#    - Error-prone manual token handling
+#
+# ✅ AFTER (Enhanced ECR Integration):
+#    - Just add "enable_ecr: true"
+#    - Automatic ECR authentication
+#    - Auto-repository creation with lifecycle policies
+#    - Built-in cross-account support with IAM roles
+#    - Cleaner, more maintainable configuration
+#
+# 🚀 New Features Used:
+#    - enable_ecr: true (automatic ECR authentication)
+#    - create_repository: true (auto-create repos)
+#    - iam_role_arn: cross-account deployment support
+#    - repository_lifecycle_policy: automatic cleanup
+#    - aws_executor: built-in AWS CLI support
+
+# Required Environment Variables:
+# - AWS_ACCOUNT_ID: Development AWS account ID
+# - PROD_AWS_ACCOUNT_ID: Production AWS account ID
+# - AWS_REGION: AWS region for ECR operations
+# - SLACK_WEBHOOK_URL: For notifications
+# - AWS credentials via CircleCI contexts or IAM roles

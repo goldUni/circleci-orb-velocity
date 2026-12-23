@@ -1,0 +1,117 @@
+---
+description: |
+  Comprehensive application health check with performance monitoring.
+  Checks endpoints, database connections, external services, and system resources.
+parameters:
+  endpoint_url:
+    type: string
+    description: Primary application endpoint to check
+  health_endpoint:
+    type: string
+    default: /health
+    description: Health check endpoint path
+  timeout:
+    type: integer
+    default: 30
+    description: Timeout in seconds for health checks
+  retry_count:
+    type: integer
+    default: 3
+    description: Number of retries for failed checks
+  check_database:
+    type: boolean
+    default: true
+    description: Include database connectivity check
+  check_external_services:
+    type: boolean
+    default: true
+    description: Check external service dependencies
+  performance_monitoring:
+    type: boolean
+    default: true
+    description: Enable performance monitoring during health check
+  alert_on_failure:
+    type: boolean
+    default: true
+    description: Send alerts on health check failures
+  expected_status_code:
+    type: integer
+    default: 200
+    description: Expected HTTP status code for health endpoint
+  max_response_time:
+    type: integer
+    default: 5000
+    description: Maximum acceptable response time in milliseconds
+  timeout_seconds:
+    type: integer
+    default: 30
+    description: Timeout in seconds for health checks
+  retry_attempts:
+    type: integer
+    default: 3
+    description: Number of retry attempts for failed checks
+  retry_delay_seconds:
+    type: integer
+    default: 5
+    description: Delay between retry attempts in seconds
+  check_dependencies:
+    type: boolean
+    default: true
+    description: Check external dependencies
+steps:
+  - run:
+      name: Application Health Check with Velocore
+      command: |
+        echo "Running application health check with Velocore CLI..."
+
+        # Build velocore monitor health command
+        VELOCORE_CMD="velocore-monitor --health-check"
+
+        # Add endpoint URL
+        if [ -n "<< parameters.endpoint_url >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --endpoint '<< parameters.endpoint_url >>'"
+        fi
+
+        # Add health endpoint
+        VELOCORE_CMD="$VELOCORE_CMD --health-path '<< parameters.health_endpoint >>'"
+
+        # Add timeout
+        VELOCORE_CMD="$VELOCORE_CMD --timeout << parameters.timeout >>s"
+
+        # Add retry configuration
+        VELOCORE_CMD="$VELOCORE_CMD --retry-count << parameters.retry_count >>"
+        VELOCORE_CMD="$VELOCORE_CMD --retry-delay << parameters.retry_delay_seconds >>s"
+
+        # Add checks
+        if << parameters.check_database >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --check-database"
+        fi
+
+        if << parameters.check_external_services >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --check-external-services"
+        fi
+
+        if << parameters.check_dependencies >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --check-dependencies"
+        fi
+
+        # Add performance monitoring
+        if << parameters.performance_monitoring >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --monitor-performance"
+        fi
+
+        # Add expected status code
+        VELOCORE_CMD="$VELOCORE_CMD --expected-status << parameters.expected_status_code >>"
+
+        # Add response time threshold
+        VELOCORE_CMD="$VELOCORE_CMD --max-response-time << parameters.max_response_time >>ms"
+
+        # Add alerting
+        if << parameters.alert_on_failure >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --alert-on-failure"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Application health check completed successfully"

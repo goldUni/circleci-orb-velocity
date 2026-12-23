@@ -1,0 +1,39 @@
+---
+# This file is the entry point for your orb's registry page and all orbs are required to include a @orb.yml file.
+# It is your orb's global config. Settings in this file may be overridden with the orb publish command.
+version: 2.1
+description: >
+  Velocity Orb - CI/CD Automation Platform
+  This orb provides standardized CI/CD workflows.
+  For support, contact the DevOps team via Slack  # ci-support or support@example.com
+  Features:
+  - Automatic framework detection
+  - Security scanning with corporate policies
+  - Multi-cloud deployment (AWS, GCP, Azure)
+  - Performance monitoring and alerts
+  - Standardized testing patterns
+# A universal orb for standardized CI/CD pipelines across multiple frameworks and programming languages
+# What will your orb allow users to accomplish?
+# Descriptions should be short, simple, and informative.
+# This information will be displayed in the orb registry and is not mandatory.
+display:
+  home_url: https://github.com/your-org/velocity
+# If your orb requires other orbs, you can import them like this. Otherwise remove the "orbs" stanza.
+# orbs:
+#  hello: circleci/hello-build@0.0.5
+# See this orb's documentation here: https://circleci.com/developer/orbs/orb/your-org/velocity
+categories:
+  - continuous-integration
+  - deployment
+  - testing
+  - security
+  - monitoring
+keywords:
+  - cicd
+  - devops
+  - automation
+  - cloud
+  - security
+  - testing
+  - deployment
+  - monitoring

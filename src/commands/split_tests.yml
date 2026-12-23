@@ -1,0 +1,132 @@
+---
+description: Split tests across multiple containers for parallel execution
+parameters:
+  test_pattern:
+    type: string
+    default: '**/*test*'
+    description: Test file pattern to split
+  parallelism:
+    type: integer
+    default: 4
+    description: Number of parallel containers
+  split_method:
+    type: enum
+    enum: [timing, filesize, historical]
+    default: historical
+    description: Method for splitting tests
+  # Add missing parameters
+  command:
+    type: string
+    default: ''
+    description: Command to execute
+  framework:
+    type: string
+    default: 'auto'
+    description: Test framework
+  target_url:
+    type: string
+    default: ''
+    description: Target URL for tests
+  test_scenarios:
+    type: string
+    default: ''
+    description: Test scenarios to run
+  concurrent_users:
+    type: integer
+    default: 100
+    description: Concurrent users for load tests
+  test_duration:
+    type: string
+    default: 5m
+    description: Test duration
+  ramp_up_time:
+    type: string
+    default: 1m
+    description: Ramp up time
+  load_test_tool:
+    type: string
+    default: k6
+    description: Load testing tool
+  node_versions:
+    type: string
+    default: ''
+    description: Node.js versions for matrix testing
+  python_versions:
+    type: string
+    default: ''
+    description: Python versions for matrix testing
+  java_versions:
+    type: string
+    default: ''
+    description: Java versions for matrix testing
+  os_matrix:
+    type: string
+    default: ''
+    description: OS matrix for testing
+  timeout_minutes:
+    type: integer
+    default: 30
+    description: Timeout in minutes
+  fail_fast:
+    type: boolean
+    default: false
+    description: Fail fast on first error
+steps:
+  - run:
+      name: Split Tests with Velocore
+      command: |
+        echo "Splitting tests for parallel execution with Velocore CLI..."
+
+        # Build velocore test split command
+        VELOCORE_CMD="velocore-test --split-only"
+
+        # Add framework if specified
+        if [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        fi
+
+        # Add test pattern
+        if [ -n "<< parameters.test_pattern >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --test-pattern '<< parameters.test_pattern >>'"
+        fi
+
+        # Add parallelism
+        VELOCORE_CMD="$VELOCORE_CMD --parallel << parameters.parallelism >>"
+
+        # Convert split method to Velocore format
+        case "<< parameters.split_method >>" in
+          "timing") VELOCORE_CMD="$VELOCORE_CMD --split-by timings" ;;
+          "filesize") VELOCORE_CMD="$VELOCORE_CMD --split-by filesize" ;;
+          "historical") VELOCORE_CMD="$VELOCORE_CMD --split-by timings" ;;
+          *) VELOCORE_CMD="$VELOCORE_CMD --split-by filesize" ;;
+        esac
+
+        # Add custom command if specified
+        if [ -n "<< parameters.command >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --test-command '<< parameters.command >>'"
+        fi
+
+        # Add timeout
+        VELOCORE_CMD="$VELOCORE_CMD --timeout << parameters.timeout_minutes >>m"
+
+        # Add fail fast option
+        if << parameters.fail_fast >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --fail-fast"
+        fi
+
+        # Output test split configuration
+        VELOCORE_CMD="$VELOCORE_CMD --output-split-config test-split-config.json"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        # Display split results
+        if [ -f "test-split-config.json" ]; then
+          echo "✓ Test split configuration:"
+          cat test-split-config.json | jq '.splits[] | {worker: .worker_id, tests: (.test_files | length)}'
+        fi
+
+        echo "✓ Test splitting completed successfully"
+  - store_artifacts:
+      path: ./test-split-config.json
+      destination: test-split-config

@@ -1,0 +1,27 @@
+---
+description: Setup orb environment with Velocore CLI
+parameters:
+  python_version:
+    type: string
+    default: '3.9'
+    description: Python version to use
+  velocore_version:
+    type: string
+    default: '1.0.31'
+    description: Velocore CLI version to install
+  github_username:
+    type: string
+    default: 'your-org'
+    description: GitHub username for velocore repository
+  executor:
+    type: executor
+    default: default
+    description: Executor to use for setup
+executor: << parameters.executor >>
+steps:
+  - checkout
+  - setup_orb_environment:
+      python_version: << parameters.python_version >>
+      velocore_version: << parameters.velocore_version >>
+      github_username: << parameters.github_username >>
+# No workspace persistence needed - Velocore CLI is installed globally

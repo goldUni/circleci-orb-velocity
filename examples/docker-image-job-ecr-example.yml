@@ -1,0 +1,139 @@
+---
+# Example configuration for using the docker_image job with ECR authentication
+# This shows the higher-level job interface with built-in ECR support
+
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+jobs:
+  # Basic ECR usage with docker_image job
+  build-app-to-ecr:
+    executor: velocity/aws_executor  # Required for ECR - includes AWS CLI
+    steps:
+      - velocity/docker_image:
+          operation: build
+          image_name: "my-nodejs-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          framework: "nodejs"           # Auto-detected if not specified
+          auto_generate: true           # Auto-generate Dockerfile if missing
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          create_repository: true       # Auto-create ECR repo if missing
+
+  # Multi-platform build with ECR
+  build-multiplatform-ecr:
+    executor: velocity/aws_executor
+    steps:
+      - velocity/docker_image:
+          operation: build
+          image_name: "my-python-app"
+          image_tag: "1.0.0"
+          framework: "python"
+          multi_platform: true          # Build for multiple architectures
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "us-west-2"
+          ecr_repository_name: "python-microservice"  # Custom ECR repo name
+
+  # Cross-account ECR deployment with IAM role
+  deploy-to-production-ecr:
+    executor: velocity/aws_executor
+    steps:
+      - velocity/docker_image:
+          operation: build
+          image_name: "my-production-app"
+          image_tag: "${CIRCLE_TAG}"    # Use git tag for production
+          framework: "java"
+          enable_ecr: true
+          aws_account_id: "${PROD_AWS_ACCOUNT_ID}"    # Production account
+          aws_region: "${AWS_REGION}"
+          iam_role_arn: "arn:aws:iam::${PROD_AWS_ACCOUNT_ID}:role/CircleCI-Production-Deploy"
+          ecr_repository_name: "production-app"
+          create_repository: true
+          repository_lifecycle_policy: |
+            {
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 10 production images",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "tagPrefixList": ["v"],
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 10
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                },
+                {
+                  "rulePriority": 2,
+                  "description": "Delete untagged images after 1 day",
+                  "selection": {
+                    "tagStatus": "untagged",
+                    "countType": "sinceImagePushed",
+                    "countUnit": "days",
+                    "countNumber": 1
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }
+
+workflows:
+  build-and-deploy:
+    jobs:
+      # Development builds
+      - build-app-to-ecr:
+          context: 
+            - aws-dev-credentials
+          filters:
+            branches:
+              only: [main, develop]
+      
+      # Multi-platform builds for staging
+      - build-multiplatform-ecr:
+          context:
+            - aws-staging-credentials
+          filters:
+            branches:
+              only: [staging]
+      
+      # Production deployment (only on tags)
+      - deploy-to-production-ecr:
+          context:
+            - aws-prod-credentials
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+
+# Key Differences between docker_image job vs docker_operations command:
+#
+# docker_image job:
+# ✅ Higher-level interface
+# ✅ Includes setup_orb_environment automatically
+# ✅ Includes setup_remote_docker automatically  
+# ✅ Framework auto-detection
+# ✅ Auto-generates Dockerfiles
+# ✅ Full ECR support (NEW!)
+# ✅ Better for most use cases
+#
+# docker_operations command:
+# ✅ Lower-level interface
+# ✅ More granular control
+# ✅ Can be used within existing jobs
+# ✅ Flexible for advanced use cases
+
+# Required Environment Variables:
+# - AWS_ACCOUNT_ID: Your AWS account ID (e.g., "123456789012")
+# - AWS_REGION: AWS region for ECR (e.g., "us-west-2")
+# - PROD_AWS_ACCOUNT_ID: Production account ID (for cross-account example)
+# - AWS_ACCESS_KEY_ID: AWS access key (or use IAM roles)
+# - AWS_SECRET_ACCESS_KEY: AWS secret key (or use IAM roles)

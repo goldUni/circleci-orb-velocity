@@ -1,0 +1,7 @@
+---
+description: |
+  Machine executor with Ubuntu 22.04 LTS virtual machine.
+  Provides full VM access for Docker, system-level operations, and complex integrations.
+machine:
+  image: ubuntu-2204:2024.01.1
+resource_class: medium

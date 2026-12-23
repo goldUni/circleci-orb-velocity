@@ -1,0 +1,5 @@
+---
+description: Executor configured for deployment operations with cloud CLI tools
+docker:
+  - image: cimg/base:2024.01
+resource_class: medium

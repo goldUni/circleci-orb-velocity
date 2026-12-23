@@ -1,0 +1,76 @@
+---
+description: Setup comprehensive application monitoring and observability
+parameters:
+  monitoring_provider:
+    type: enum
+    enum:
+      - prometheus
+      - datadog
+      - newrelic
+      - cloudwatch
+      - grafana
+      - dynatrace
+    default: prometheus
+    description: Monitoring service provider
+  enable_metrics:
+    type: boolean
+    default: true
+    description: Enable application metrics collection
+  enable_logging:
+    type: boolean
+    default: true
+    description: Enable centralized logging
+  enable_tracing:
+    type: boolean
+    default: true
+    description: Enable distributed tracing
+  enable_alerting:
+    type: boolean
+    default: true
+    description: Enable monitoring alerts
+  log_level:
+    type: enum
+    enum: [debug, info, warn, error]
+    default: info
+    description: Application log level
+  alert_channels:
+    type: string
+    default: slack,email
+    description: Alert notification channels
+  health_check_endpoint:
+    type: string
+    default: /health
+    description: Application health check endpoint
+  dashboard_template:
+    type: string
+    default: standard
+    description: Monitoring dashboard template to use
+executor: default
+steps:
+  - checkout
+  - setup_monitoring:
+      enable_metrics: << parameters.enable_metrics >>
+      enable_logging: << parameters.enable_logging >>
+      enable_tracing: << parameters.enable_tracing >>
+      metrics_provider: << parameters.monitoring_provider >>
+      health_check_endpoint: << parameters.health_check_endpoint >>
+  - run:
+      name: Configure monitoring agents
+      command: <<include(scripts/jobs/monitoring/setup_dashboard.sh)>>
+  - when:
+      condition: << parameters.enable_alerting >>
+      steps:
+        - run:
+            name: Configure monitoring alerts
+            command: <<include(scripts/jobs/monitoring/setup_dashboard.sh)>>
+  - run:
+      name: Setup monitoring dashboard
+      command: <<include(scripts/jobs/monitoring/setup_dashboard.sh)>>
+  - health_check:
+      endpoint_url: << parameters.health_check_endpoint >>
+      timeout_seconds: 30
+      retry_attempts: 3
+      check_dependencies: true
+  - store_artifacts:
+      path: monitoring-config
+      destination: monitoring-configuration

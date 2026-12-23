@@ -1,0 +1,7 @@
+---
+description: |
+  Python executor with Python 3.11 runtime and package managers.
+  Includes pip, poetry, and common Python development tools.
+docker:
+  - image: cimg/python:3.11
+resource_class: medium

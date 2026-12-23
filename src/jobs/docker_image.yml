@@ -1,0 +1,147 @@
+---
+description: |
+  Build and optimize Docker images with framework detection.
+
+  When enable_ecr=true:
+  - Always uses 'latest' tag for simplicity
+  - ECS can reliably pull 'latest' without tag mismatches
+  - Simplified deployment process
+parameters:
+  operation:
+    type: enum
+    enum: [build, push, run, stop, remove]
+    default: build
+    description: Docker operation to perform
+  image_name:
+    type: string
+    description: Docker image name
+  image_tag:
+    type: string
+    default: latest
+    description: Docker image tag
+  framework:
+    type: string
+    default: ''
+    description: Framework (auto-detected if empty)
+  auto_generate:
+    type: boolean
+    default: true
+    description: Auto-generate Dockerfile if missing
+  multi_platform:
+    type: boolean
+    default: false
+    description: Build multi-platform images
+  auto_push:
+    type: boolean
+    default: false
+    description: Automatically push after build (combines build + push)
+  registry:
+    type: string
+    default: docker.io
+    description: Docker registry
+  dockerfile_path:
+    type: string
+    default: Dockerfile
+    description: Path to Dockerfile
+  build_args:
+    type: string
+    default: ''
+    description: Build arguments for Docker (space-separated, e.g., "ARG1=value1 ARG2=value2")
+  # ECR-specific parameters
+  enable_ecr:
+    type: boolean
+    default: false
+    description: Enable ECR authentication and features
+  aws_account_id:
+    type: string
+    default: ''
+    description: AWS Account ID for ECR (required if enable_ecr is true)
+  aws_region:
+    type: string
+    default: ''
+    description: AWS Region for ECR (required if enable_ecr is true)
+  ecr_repository_name:
+    type: string
+    default: ''
+    description: ECR repository name (defaults to image_name if not specified)
+  iam_role_arn:
+    type: string
+    default: ''
+    description: IAM role ARN to assume for ECR access (optional)
+  create_repository:
+    type: boolean
+    default: true
+    description: Create ECR repository if it doesn't exist
+  repository_lifecycle_policy:
+    type: string
+    default: ''
+    description: ECR lifecycle policy JSON (optional)
+  # OIDC parameters
+  use_oidc:
+    type: boolean
+    default: false
+    description: Use OIDC for AWS authentication instead of IAM role
+  environment:
+    type: string
+    default: dev
+    description: Environment name for OIDC role lookup (dev, staging, prod)
+executor: aws_executor
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - when:
+      condition:
+        and:
+          - << parameters.enable_ecr >>
+          - << parameters.use_oidc >>
+      steps:
+        - assume_role_with_oidc:
+            environment: << parameters.environment >>
+            role_arn: << parameters.iam_role_arn >>
+            aws_region: << parameters.aws_region >>
+  - run:
+      name: Verify Velocore CLI Installation
+      command: |
+        echo "🔍 Verifying Velocore CLI installation..."
+
+        # Ensure PATH includes user bin directory
+        export PATH="$HOME/.local/bin:$PATH"
+        echo "export PATH=\"$HOME/.local/bin:$PATH\"" >> $BASH_ENV
+
+        # Source the environment
+        if [ -f "$BASH_ENV" ]; then
+          source $BASH_ENV
+        fi
+
+        echo "Current PATH: $PATH"
+
+        # Check if velocore-docker is available
+        if command -v velocore-docker &> /dev/null; then
+          echo "✅ velocore-docker is available at: $(which velocore-docker)"
+        else
+          echo "❌ velocore-docker command not found!"
+          echo "Checking installation locations..."
+          find $HOME -name "velocore-docker" -type f 2>/dev/null || true
+          exit 1
+        fi
+  - setup_remote_docker:
+      version: default
+      docker_layer_caching: true
+  - docker_operations:
+      operation: << parameters.operation >>
+      image_name: << parameters.image_name >>
+      image_tag: << parameters.image_tag >>
+      dockerfile_path: << parameters.dockerfile_path >>
+      build_args: << parameters.build_args >>
+      multi_platform: << parameters.multi_platform >>
+      auto_push: << parameters.auto_push >>
+      registry_url: << parameters.registry >>
+      # ECR parameters
+      enable_ecr: << parameters.enable_ecr >>
+      aws_account_id: << parameters.aws_account_id >>
+      aws_region: << parameters.aws_region >>
+      ecr_repository_name: << parameters.ecr_repository_name >>
+      iam_role_arn: << parameters.iam_role_arn >>
+      create_repository: << parameters.create_repository >>
+      repository_lifecycle_policy: << parameters.repository_lifecycle_policy >>

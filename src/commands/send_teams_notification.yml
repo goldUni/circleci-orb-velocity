@@ -1,0 +1,59 @@
+---
+description: Send Microsoft Teams notifications for CI/CD events
+parameters:
+  webhook_url:
+    type: string
+    description: Teams webhook URL
+  title:
+    type: string
+    default: CircleCI Build Notification
+    description: Notification title
+  message:
+    type: string
+    default: ''
+    description: Message to send
+  color:
+    type: string
+    default: good
+    description: Theme color (good, warning, attention)
+  include_build_info:
+    type: boolean
+    default: true
+    description: Include build information
+  include_commit_info:
+    type: boolean
+    default: true
+    description: Include commit information
+  facts:
+    type: string
+    default: ''
+    description: Additional facts to include (JSON format)
+steps:
+  - run:
+      name: Send Teams Notification with Velocore
+      command: |
+        echo "Sending Teams notification with Velocore CLI..."
+
+        VELOCORE_CMD="velocore-monitor --notify teams"
+        VELOCORE_CMD="$VELOCORE_CMD --webhook-url '<< parameters.webhook_url >>'"
+        VELOCORE_CMD="$VELOCORE_CMD --title '<< parameters.title >>'"
+        VELOCORE_CMD="$VELOCORE_CMD --color '<< parameters.color >>'"
+
+        if [ -n "<< parameters.message >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --message '<< parameters.message >>'"
+        fi
+
+        if << parameters.include_build_info >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --include-build-info"
+        fi
+
+        if << parameters.include_commit_info >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --include-commit-info"
+        fi
+
+        if [ -n "<< parameters.facts >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --facts '<< parameters.facts >>'"
+        fi
+
+        eval $VELOCORE_CMD
+        echo "✓ Teams notification sent successfully"

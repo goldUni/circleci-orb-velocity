@@ -1,0 +1,5 @@
+---
+description: Executor with database tools and clients pre-installed for database testing
+docker:
+  - image: cimg/base:2024.01
+resource_class: large

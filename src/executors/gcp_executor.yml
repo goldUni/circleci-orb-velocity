@@ -1,0 +1,7 @@
+---
+description: |
+  Google Cloud Platform executor with pre-installed GCP CLI tools and Docker support.
+  Includes gcloud, gsutil, and other GCP utilities for cloud deployment and management.
+docker:
+  - image: cimg/gcp:2024.03
+resource_class: medium

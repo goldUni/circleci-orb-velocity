@@ -1,0 +1,5 @@
+---
+description: Extra large resource class executor for highly demanding workloads
+docker:
+  - image: cimg/base:2024.01
+resource_class: xlarge

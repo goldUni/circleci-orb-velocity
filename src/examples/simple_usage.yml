@@ -1,0 +1,17 @@
+---
+description: Simple Node.js app with smart notifications and caching
+usage:
+  version: 2.1
+  orbs:
+    workflow-setup: your-org/custom-workflow-setup@1.0.0
+  workflows:
+    build-and-notify:
+      jobs:
+        - workflow-setup/setup-application:
+            framework: node
+            enable-cache: true
+            enable-notifications: true
+            notification-channels: slack,teams
+            notification-on-success: true
+            notification-on-failure: true
+            mention-on-failure: true

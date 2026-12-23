@@ -1,0 +1,5 @@
+---
+description: Executor with multiple cloud provider CLI tools pre-installed
+docker:
+  - image: cimg/base:2024.01
+resource_class: large

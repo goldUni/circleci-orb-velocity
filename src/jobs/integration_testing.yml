@@ -1,0 +1,167 @@
+---
+description: Parallel integration testing with service dependencies
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Testing framework for integration tests
+  test_services:
+    type: string
+    default: ''
+    description: Services to test (comma-separated)
+  enable_docker_compose:
+    type: boolean
+    default: true
+    description: Use Docker Compose for service orchestration
+  compose_file:
+    type: string
+    default: docker-compose.test.yml
+    description: Docker Compose file for test environment
+  test_parallelism:
+    type: integer
+    default: 2
+    description: Number of parallel integration test suites
+  wait_for_services:
+    type: boolean
+    default: true
+    description: Wait for services to be ready before testing
+  service_timeout:
+    type: integer
+    default: 300
+    description: Timeout for services to become ready (seconds)
+  cleanup_after_tests:
+    type: boolean
+    default: true
+    description: Cleanup test environment after completion
+docker:
+  - image: cimg/base:current
+resource_class: small
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - run:
+      name: Install Language Toolchain
+      command: |
+        echo "Installing toolchain for framework: << parameters.framework >>"
+        echo "Checking for project files to determine required toolchains..."
+
+        # Install Go if go.mod exists (regardless of framework parameter)
+        if [ -f "go.mod" ] || [ -f "go.sum" ] || [ "<< parameters.framework >>" = "go" ]; then
+          echo "Go project detected, installing Go..."
+          if ! command -v go &> /dev/null; then
+            GO_VERSION="1.21.0"
+            echo "Downloading Go ${GO_VERSION}..."
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -xzC /usr/local
+
+            # Ensure BASH_ENV exists
+            if [ -z "$BASH_ENV" ]; then
+              export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+            fi
+
+            # Add Go to PATH permanently
+            echo 'export PATH=$PATH:/usr/local/go/bin' >> $BASH_ENV
+            export PATH=$PATH:/usr/local/go/bin
+
+            # Verify Go installation
+            go version
+            echo "✓ Go installed successfully"
+          else
+            echo "✓ Go already installed: $(go version)"
+          fi
+        fi
+
+        # Install Node.js if package.json exists or framework is nodejs
+        if [ -f "package.json" ] \
+          || [ "<< parameters.framework >>" = "nodejs" ] \
+          || [ "<< parameters.framework >>" = "node" ]; then
+          echo "Node.js project detected, installing Node.js..."
+          if ! command -v node &> /dev/null; then
+            echo "Setting up Node.js 22.x repository..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+            echo "Installing Node.js..."
+            sudo apt-get install -y nodejs
+
+            # Verify installation
+            node --version
+            npm --version
+            echo "✓ Node.js installed successfully"
+          else
+            echo "✓ Node.js already installed: $(node --version)"
+          fi
+        fi
+
+        # Handle other framework-specific installations
+        case "<< parameters.framework >>" in
+          "python")
+            echo "Python should already be available..."
+            python3 --version
+            ;;
+          "java")
+            echo "Installing Java..."
+            if ! command -v java &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y openjdk-17-jdk
+              java -version
+            fi
+            ;;
+          "ruby")
+            echo "Installing Ruby..."
+            if ! command -v ruby &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y ruby-full
+              ruby --version
+            fi
+            ;;
+          "rust")
+            echo "Installing Rust..."
+            if ! command -v cargo &> /dev/null; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+              source ~/.cargo/env
+              rustc --version
+            fi
+            ;;
+          "go"|"nodejs"|"node")
+            echo "Framework << parameters.framework >> - already handled above"
+            ;;
+          "auto")
+            echo "Framework auto-detection enabled - installed toolchains based on project files"
+            ;;
+          *)
+            echo "Framework: << parameters.framework >> - no specific toolchain installation needed"
+            ;;
+        esac
+
+        echo "✓ Toolchain setup complete"
+  - when:
+      condition: << parameters.enable_docker_compose >>
+      steps:
+        - run:
+            name: Setup integration test environment
+            command: <<include(scripts/jobs/integration_testing/wait_for_services.sh)>>
+  - when:
+      condition: << parameters.wait_for_services >>
+      steps:
+        - run:
+            name: Wait for services to be ready
+            command: <<include(scripts/jobs/integration_testing/wait_for_services.sh)>>
+  - run_parallel_tests:
+      framework: << parameters.framework >>
+      parallelism: << parameters.test_parallelism >>
+      test_type: integration
+      test_pattern: '**/*integration*.test.*'
+      timeout_minutes: 20
+      enable_coverage: false
+      store_results: true
+  - when:
+      condition: << parameters.cleanup_after_tests >>
+      steps:
+        - run:
+            name: Cleanup integration test environment
+            command: <<include(scripts/jobs/integration_testing/wait_for_services.sh)>>
+            when: always
+  - store_test_results:
+      path: test-results
+  - store_artifacts:
+      path: test-results
+      destination: integration-test-results

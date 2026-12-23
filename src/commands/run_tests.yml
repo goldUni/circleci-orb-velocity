@@ -1,0 +1,70 @@
+---
+description: Run tests using Velocore CLI
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (auto-detected if 'auto')
+  test_command:
+    type: string
+    default: ''
+    description: Custom test command
+  parallel:
+    type: integer
+    default: 1
+    description: Number of parallel test workers
+  split_by:
+    type: enum
+    enum: [filesize, timings, name]
+    default: filesize
+    description: Test splitting strategy for parallel execution
+  enable_coverage:
+    type: boolean
+    default: true
+    description: Enable code coverage reporting
+  coverage_threshold:
+    type: integer
+    default: 80
+    description: Minimum code coverage threshold
+steps:
+  - run:
+      name: Run Tests with Velocore
+      command: |
+        echo "Running tests with Velocore CLI..."
+
+        # Build velocore test command
+        VELOCORE_CMD="velocore-test"
+
+        # Add framework parameter
+        if [ -n "<< parameters.framework >>" ] && [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        else
+          VELOCORE_CMD="$VELOCORE_CMD --framework auto"
+        fi
+
+        # Add test command if specified
+        if [ -n "<< parameters.test_command >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --test-command '<< parameters.test_command >>'"
+        fi
+
+        # Add parallel execution
+        if [ << parameters.parallel >> -gt 1 ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --parallel << parameters.parallel >>"
+          VELOCORE_CMD="$VELOCORE_CMD --split-by << parameters.split_by >>"
+        fi
+
+        # Add coverage options
+        if << parameters.enable_coverage >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-coverage"
+          VELOCORE_CMD="$VELOCORE_CMD --coverage-threshold << parameters.coverage_threshold >>"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Tests completed successfully"
+  - store_test_results:
+      path: ./test-results
+  - store_artifacts:
+      path: ./coverage-reports
+      destination: coverage-reports

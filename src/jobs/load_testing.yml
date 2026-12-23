@@ -1,0 +1,122 @@
+---
+description: Parallel load testing with multiple scenarios
+parameters:
+  target_url:
+    type: string
+    default: ''
+    description: Target URL for load testing
+  test_scenarios:
+    type: string
+    default: basic
+    description: Load test scenarios (basic, stress, spike, volume)
+  concurrent_users:
+    type: integer
+    default: 100
+    description: Number of concurrent users to simulate
+  test_duration:
+    type: string
+    default: 5m
+    description: Duration of load test
+  ramp_up_time:
+    type: string
+    default: 1m
+    description: Time to ramp up to full load
+  enable_monitoring:
+    type: boolean
+    default: true
+    description: Enable performance monitoring during tests
+  performance_threshold:
+    type: string
+    default: 2s
+    description: Response time threshold
+  error_threshold:
+    type: integer
+    default: 5
+    description: Error rate threshold percentage
+  load_test_tool:
+    type: enum
+    enum: [k6, jmeter, artillery, locust]
+    default: k6
+    description: Load testing tool to use
+docker:
+  - image: cimg/base:current
+resource_class: small
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - run:
+      name: Install Language Toolchain
+      command: |
+        echo "Installing toolchain for load testing..."
+        echo "Checking for project files to determine required toolchains..."
+
+        # Install Go if go.mod exists
+        if [ -f "go.mod" ] || [ -f "go.sum" ]; then
+          echo "Go project detected, installing Go..."
+          if ! command -v go &> /dev/null; then
+            GO_VERSION="1.21.0"
+            echo "Downloading Go ${GO_VERSION}..."
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -xzC /usr/local
+
+            # Ensure BASH_ENV exists
+            if [ -z "$BASH_ENV" ]; then
+              export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+            fi
+
+            # Add Go to PATH permanently
+            echo 'export PATH=$PATH:/usr/local/go/bin' >> $BASH_ENV
+            export PATH=$PATH:/usr/local/go/bin
+
+            # Verify Go installation
+            go version
+            echo "✓ Go installed successfully"
+          else
+            echo "✓ Go already installed: $(go version)"
+          fi
+        fi
+
+        # Install Node.js if package.json exists
+        if [ -f "package.json" ]; then
+          echo "Node.js project detected, installing Node.js..."
+          if ! command -v node &> /dev/null; then
+            echo "Setting up Node.js 22.x repository..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+            echo "Installing Node.js..."
+            sudo apt-get install -y nodejs
+
+            # Verify installation
+            node --version
+            npm --version
+            echo "✓ Node.js installed successfully"
+          else
+            echo "✓ Node.js already installed: $(node --version)"
+          fi
+        fi
+
+        echo "✓ Toolchain setup complete"
+  - run:
+      name: Setup load testing environment
+      command: <<include(scripts/jobs/load_testing/setup_load_testing_environment.sh)>>
+  - split_tests:
+      command: run_load_tests
+      parallelism: 4
+      target_url: << parameters.target_url >>
+      test_scenarios: << parameters.test_scenarios >>
+      concurrent_users: << parameters.concurrent_users >>
+      test_duration: << parameters.test_duration >>
+      ramp_up_time: << parameters.ramp_up_time >>
+      load_test_tool: << parameters.load_test_tool >>
+  - when:
+      condition: << parameters.enable_monitoring >>
+      steps:
+        - performance_monitoring:
+            action: start
+            track_resource_usage: true
+            generate_report: true
+  - run:
+      name: Analyze load test results
+      command: <<include(scripts/jobs/load_testing/analyze_load_test_results.sh)>>
+  - store_artifacts:
+      path: load-test-results
+      destination: load-testing-results

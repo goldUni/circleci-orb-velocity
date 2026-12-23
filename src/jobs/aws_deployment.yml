@@ -1,0 +1,95 @@
+---
+description: Deploy applications to AWS services (ECS, Lambda, EKS)
+parameters:
+  service_type:
+    type: enum
+    enum: [ecs, lambda, eks, s3-static, elastic-beanstalk]
+    default: ecs
+    description: AWS service type for deployment
+  aws_region:
+    type: string
+    default: us-east-1
+    description: AWS region for deployment
+  cluster_name:
+    type: string
+    default: ''
+    description: ECS cluster or EKS cluster name
+  service_name:
+    type: string
+    default: ''
+    description: ECS service name (required for ECS deployments)
+  task_definition:
+    type: string
+    default: ''
+    description: ECS task definition ARN or family name (required for ECS deployments)
+  function_name:
+    type: string
+    default: ''
+    description: Lambda function name
+  s3_bucket:
+    type: string
+    default: ''
+    description: S3 bucket for static site deployment
+  docker_image:
+    type: string
+    default: ''
+    description: Docker image for ECS/EKS deployment
+  memory:
+    type: integer
+    default: 512
+    description: Memory allocation (MB)
+  cpu:
+    type: integer
+    default: 256
+    description: CPU allocation
+  app_name:
+    type: string
+    default: ${CIRCLE_PROJECT_REPONAME}
+    description: Application name
+  # OIDC parameters
+  use_oidc:
+    type: boolean
+    default: false
+    description: Use OIDC for AWS authentication
+  environment:
+    type: string
+    default: dev
+    description: Environment name for OIDC role lookup (dev, staging, prod)
+  iam_role_arn:
+    type: string
+    default: ''
+    description: IAM role ARN for deployment (overrides environment-based lookup)
+  wait_for_completion:
+    type: boolean
+    default: true
+    description: Wait for deployment to complete before continuing
+  validate_deployment:
+    type: boolean
+    default: true
+    description: Validate deployment after completion
+executor: aws_executor
+steps:
+  - checkout
+  - setup_orb_environment
+  - when:
+      condition: << parameters.use_oidc >>
+      steps:
+        - assume_role_with_oidc:
+            environment: << parameters.environment >>
+            role_arn: << parameters.iam_role_arn >>
+            aws_region: << parameters.aws_region >>
+  - deploy_to_cloud:
+      cloud_provider: aws
+      deployment_type: << parameters.service_type >>
+      app_name: << parameters.app_name >>
+      region: << parameters.aws_region >>
+      aws_cluster: << parameters.cluster_name >>
+      aws_service: << parameters.service_name >>
+      aws_task_definition: << parameters.task_definition >>
+      aws_function_name: << parameters.function_name >>
+      aws_bucket: << parameters.s3_bucket >>
+      docker_image: << parameters.docker_image >>
+      memory: << parameters.memory >>
+      cpu: << parameters.cpu >>
+      wait_for_completion: << parameters.wait_for_completion >>
+      validate_deployment: << parameters.validate_deployment >>

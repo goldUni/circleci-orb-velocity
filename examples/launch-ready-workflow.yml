@@ -1,0 +1,214 @@
+---
+# 🚀 LAUNCH-READY: Complete CI/CD workflow using Velocity CLI
+# Perfect for production application launches
+
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+workflows:
+  version: 2
+  
+  # 🎯 Complete Launch Pipeline
+  launch-application:
+    jobs:
+      # ⚙️ Environment Setup
+      - velocity/setup_orb_environment:
+          name: setup-environment
+          python_version: "3.9"
+
+      # 📦 Install Dependencies  
+      - velocity/dependency_install:
+          name: install-dependencies
+          framework: go  # or nodejs, python, java, etc.
+          cache_version: v2
+          requires:
+            - setup-environment
+
+      # 🔨 Build Application
+      - velocity/application_build:
+          name: build-application
+          framework: go
+          build_command: "go build -o my-app ."
+          enable_caching: true
+          store_artifacts: true
+          requires:
+            - install-dependencies
+
+      # 🔐 Security & Quality Checks
+      - velocity/security_comprehensive:
+          name: security-scan
+          framework: go
+          enable_sast: true
+          enable_dependency_scan: true
+          enable_secrets_scan: true
+          fail_on_high: true
+          requires:
+            - build-application
+
+      # 🧪 Testing
+      - velocity/parallel_testing:
+          name: run-tests
+          framework: go
+          test_pattern: "**/*.test.*"
+          test_parallelism: 2
+          test_splitting_strategy: historical
+          requires:
+            - build-application
+
+      # 🐳 Docker Build & Push to ECR
+      - velocity/docker_image:
+          name: build-docker-image
+          operation: build
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          dockerfile_path: "packaging/docker/alpine/Dockerfile"
+          framework: "go"
+          auto_generate: false
+          multi_platform: false  # Set to true for ARM64 support
+          # 🔗 ECR Configuration (NEW ENHANCED FEATURES!)
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          ecr_repository_name: "my-app"
+          create_repository: true
+          repository_lifecycle_policy: |
+            {
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 20 images",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 20
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                },
+                {
+                  "rulePriority": 2,
+                  "description": "Delete untagged images after 1 day",
+                  "selection": {
+                    "tagStatus": "untagged",
+                    "countType": "sinceImagePushed",
+                    "countUnit": "days", 
+                    "countNumber": 1
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }
+          requires:
+            - run-tests
+            - security-scan
+          filters:
+            branches:
+              only: [main, develop, feature/*]
+
+      # 📤 Push Additional Tags
+      - velocity/docker_image:
+          name: tag-latest
+          operation: push
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-latest"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          requires:
+            - build-docker-image
+          filters:
+            branches:
+              only: [main, develop]
+
+      # 🚀 Deploy to Staging
+      - velocity/aws_deployment:
+          name: deploy-staging
+          service_type: ecs
+          app_name: "my-app"
+          environment: staging
+          aws_region: "${AWS_REGION}"
+          docker_image: "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/my-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "staging-cluster"
+          service_name: "my-app-staging"
+          requires:
+            - tag-latest
+          filters:
+            branches:
+              only: [main, develop]
+
+      # ✋ Manual Approval for Production
+      - hold-for-production:
+          type: approval
+          requires:
+            - deploy-staging
+          filters:
+            branches:
+              only: main
+
+      # 🎯 Deploy to Production
+      - velocity/aws_deployment:
+          name: deploy-production
+          service_type: ecs
+          app_name: "my-app"
+          environment: production
+          aws_region: "${AWS_REGION}"
+          docker_image: "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/my-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "production-cluster"
+          service_name: "my-app-production"
+          requires:
+            - hold-for-production
+
+  # 📋 Hotfix Workflow (for urgent fixes)
+  hotfix-deployment:
+    jobs:
+      - velocity/docker_image:
+          name: hotfix-build
+          operation: build
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          dockerfile_path: "packaging/docker/alpine/Dockerfile"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          filters:
+            branches:
+              only: /hotfix\/.*/
+
+      - velocity/aws_deployment:
+          name: hotfix-deploy
+          service_type: ecs
+          app_name: "my-app"
+          environment: production
+          aws_region: "${AWS_REGION}"
+          docker_image: "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/my-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "production-cluster"
+          service_name: "my-app-production"
+          requires:
+            - hotfix-build
+          filters:
+            branches:
+              only: /hotfix\/.*/
+
+# 🎯 LAUNCH CHECKLIST:
+# ✅ 1. Set these environment variables in CircleCI:
+#    - AWS_ACCOUNT_ID: Your AWS account ID
+#    - AWS_REGION: AWS region (e.g., us-west-2)
+#    - SLACK_WEBHOOK_URL: For deployment notifications
+#    - AWS_ACCESS_KEY_ID & AWS_SECRET_ACCESS_KEY: AWS credentials
+#
+# ✅ 2. Ensure your Dockerfile exists at: packaging/docker/alpine/Dockerfile
+#
+# ✅ 3. Repository URL is set to: https://github.com/your-org/velocity.git
+#
+# ✅ 4. Verify your ECS clusters exist:
+#    - staging-cluster  
+#    - production-cluster
+#
+# ✅ 5. Push to main branch to trigger full pipeline
+#
+# 🚀 READY TO LAUNCH!

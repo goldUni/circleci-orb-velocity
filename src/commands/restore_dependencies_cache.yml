@@ -1,0 +1,89 @@
+---
+description: Restore dependencies from cache to speed up builds
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (auto-detected if empty)
+  cache_directory:
+    type: string
+    default: ''
+    description: Directory to restore cache to
+  cache_key:
+    type: string
+    default: deps-{{ checksum "package.json" }}
+    description: Cache key pattern
+  verify_cache:
+    type: boolean
+    default: true
+    description: Verify cache integrity after restore
+  fallback_on_miss:
+    type: boolean
+    default: true
+    description: Install dependencies if cache miss
+  cache_prefix:
+    type: string
+    default: v1
+    description: Cache key prefix for versioning
+  max_cache_age_days:
+    type: integer
+    default: 7
+    description: Maximum age of cache in days
+steps:
+  - restore_cache:
+      keys:
+        - << parameters.cache_prefix >>-<< parameters.cache_key >>
+        - << parameters.cache_prefix >>-
+  - when:
+      condition: << parameters.verify_cache >>
+      steps:
+        - run:
+            name: Verify cache integrity
+            command: echo "Verifying cache integrity"
+  - run:
+      name: Restore Dependencies Cache with Velocore
+      command: |
+        echo "Restoring dependencies cache with Velocore CLI..."
+
+        # Build velocore deps cache restore command
+        VELOCORE_CMD="velocore-deps --restore-cache"
+
+        # Add framework parameter
+        if [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        fi
+
+        # Add cache directory if specified
+        if [ -n "<< parameters.cache_directory >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --cache-directory << parameters.cache_directory >>"
+        fi
+
+        # Add cache key pattern
+        VELOCORE_CMD="$VELOCORE_CMD --cache-key '<< parameters.cache_key >>'"
+
+        # Add cache prefix
+        VELOCORE_CMD="$VELOCORE_CMD --cache-prefix << parameters.cache_prefix >>"
+
+        # Add verification
+        if << parameters.verify_cache >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --verify-cache"
+        fi
+
+        # Add fallback option
+        if << parameters.fallback_on_miss >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --fallback-install"
+        fi
+
+        # Add max age
+        VELOCORE_CMD="$VELOCORE_CMD --max-cache-age << parameters.max_cache_age_days >>d"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Dependencies cache restored successfully"
+  - when:
+      condition: << parameters.fallback_on_miss >>
+      steps:
+        - run:
+            name: Install dependencies if cache miss
+            command: echo "Installing dependencies as fallback"

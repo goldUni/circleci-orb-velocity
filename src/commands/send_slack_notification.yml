@@ -1,0 +1,88 @@
+---
+description: Send Slack notifications for CI/CD events
+parameters:
+  webhook_url:
+    type: string
+    description: Slack webhook URL
+  channel:
+    type: string
+    default: '#general'
+    description: Slack channel to post to
+  message:
+    type: string
+    default: ''
+    description: Message to send
+  username:
+    type: string
+    default: CircleCI Bot
+    description: Bot username
+  include_deployment_info:
+    type: boolean
+    default: true
+    description: Include deployment information
+  include_performance_metrics:
+    type: boolean
+    default: false
+    description: Include performance metrics
+  mention_channel:
+    type: boolean
+    default: false
+    description: Mention the entire channel
+  thread_ts:
+    type: string
+    default: ''
+    description: Thread timestamp for reply
+  color:
+    type: string
+    default: good
+    description: Message color (good, warning, danger, or hex color)
+steps:
+  - run:
+      name: Send Slack Notification with Velocore
+      command: |
+        echo "Sending Slack notification with Velocore CLI..."
+
+        # Build velocore notification command
+        VELOCORE_CMD="velocore-monitor --notify slack"
+
+        # Add webhook URL
+        VELOCORE_CMD="$VELOCORE_CMD --webhook-url '<< parameters.webhook_url >>'"
+
+        # Add channel
+        VELOCORE_CMD="$VELOCORE_CMD --channel '<< parameters.channel >>'"
+
+        # Add message
+        if [ -n "<< parameters.message >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --message '<< parameters.message >>'"
+        fi
+
+        # Add username
+        VELOCORE_CMD="$VELOCORE_CMD --username '<< parameters.username >>'"
+
+        # Add color
+        VELOCORE_CMD="$VELOCORE_CMD --color '<< parameters.color >>'"
+
+        # Add deployment info
+        if << parameters.include_deployment_info >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --include-deployment-info"
+        fi
+
+        # Add performance metrics
+        if << parameters.include_performance_metrics >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --include-performance-metrics"
+        fi
+
+        # Add channel mention
+        if << parameters.mention_channel >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --mention-channel"
+        fi
+
+        # Add thread timestamp
+        if [ -n "<< parameters.thread_ts >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --thread-ts '<< parameters.thread_ts >>'"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Slack notification sent successfully"

@@ -1,0 +1,61 @@
+---
+description: >
+  Complete CI/CD pipeline using Velocore CLI for Node.js application with testing, security scanning, and deployment.
+# Provide a use-case based example for using this orb with Velocore.
+# Everything in the `usage` section will be displayed in the orb registry.
+usage:
+  version: 2.1
+  orbs:
+    velocity: <namespace>/velocity@2.0.0  # Updated version with Velocore
+  workflows:
+    complete-pipeline:
+      jobs:
+        - velocity/dependency_install:
+            name: install-deps
+            framework: node
+            cache_dependencies: true
+
+        - velocity/application_build:
+            name: build-app
+            framework: node
+            enable_caching: true
+            requires: [install-deps]
+
+        - velocity/security_comprehensive:
+            name: security-scan
+            enable_sast: true
+            enable_dependency_scan: true
+            enable_secrets_scan: true
+            fail_on_high: true
+            requires: [build-app]
+
+        - velocity/parallel_testing:
+            name: run-tests
+            framework: node
+            parallel_workers: 4
+            split_strategy: timings
+            requires: [build-app]
+
+        - velocity/multi_cloud_deployment:
+            name: deploy-staging
+            cloud_provider: aws
+            deployment_type: ecs
+            environment: staging
+            requires: [security-scan, run-tests]
+            filters:
+              branches:
+                only: [develop]
+
+        - velocity/multi_cloud_deployment:
+            name: deploy-production
+            cloud_provider: aws
+            deployment_type: ecs
+            environment: production
+            enable_rollback: true
+            validate_deployment: true
+            requires: [security-scan, run-tests]
+            filters:
+              branches:
+                only: [main]
+              tags:
+                only: /^v.*/

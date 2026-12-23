@@ -1,0 +1,66 @@
+---
+description: Deploy to multiple cloud providers simultaneously
+parameters:
+  enable_aws:
+    type: boolean
+    default: false
+    description: Enable AWS deployment
+  enable_gcp:
+    type: boolean
+    default: false
+    description: Enable GCP deployment
+  enable_azure:
+    type: boolean
+    default: false
+    description: Enable Azure deployment
+  aws_config:
+    type: string
+    default: ''
+    description: AWS deployment configuration JSON
+  gcp_config:
+    type: string
+    default: ''
+    description: GCP deployment configuration JSON
+  azure_config:
+    type: string
+    default: ''
+    description: Azure deployment configuration JSON
+  deployment_strategy:
+    type: enum
+    enum: [parallel, sequential, canary]
+    default: parallel
+    description: Multi-cloud deployment strategy
+  app_name:
+    type: string
+    default: ${CIRCLE_PROJECT_REPONAME}
+    description: Application name
+executor: multi_cloud_executor
+steps:
+  - checkout
+  - when:
+      condition: << parameters.enable_aws >>
+      steps:
+        - deploy_to_cloud:
+            cloud_provider: aws
+            deployment_type: ecs
+            app_name: << parameters.app_name >>
+            region: us-east-1
+            config_file: << parameters.aws_config >>
+  - when:
+      condition: << parameters.enable_gcp >>
+      steps:
+        - deploy_to_cloud:
+            cloud_provider: gcp
+            deployment_type: cloud_run
+            app_name: << parameters.app_name >>
+            region: us-central1
+            config_file: << parameters.gcp_config >>
+  - when:
+      condition: << parameters.enable_azure >>
+      steps:
+        - deploy_to_cloud:
+            cloud_provider: azure
+            deployment_type: app_service
+            app_name: << parameters.app_name >>
+            region: East US
+            config_file: << parameters.azure_config >>

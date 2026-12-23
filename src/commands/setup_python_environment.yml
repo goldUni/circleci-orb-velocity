@@ -1,0 +1,43 @@
+---
+description: Setup Python environment - DEPRECATED, use setup_orb_environment instead
+parameters:
+  python_version:
+    type: string
+    default: '3.9'
+    description: Python version to install
+  install_extra_packages:
+    type: string
+    default: ''
+    description: Extra packages to install (space-separated)
+  use_cache:
+    type: boolean
+    default: true
+    description: Use package cache for faster installation
+  requirements_file:
+    type: string
+    default: ''
+    description: Requirements file to install from
+steps:
+  - run:
+      name: Setup Python Environment (DEPRECATED)
+      command: |
+        echo "⚠️ DEPRECATED: This command is deprecated. Please use 'setup_orb_environment' instead."
+        echo "The setup_orb_environment command now installs Velocore CLI which provides enhanced functionality."
+        echo ""
+        echo "Falling back to basic Python setup..."
+
+        # Basic Python setup for backward compatibility
+        python3 -m pip install --upgrade pip
+
+        if [ -n "<< parameters.install_extra_packages >>" ]; then
+          echo "Installing extra packages: << parameters.install_extra_packages >>"
+          python3 -m pip install << parameters.install_extra_packages >>
+        fi
+
+        if [ -n "<< parameters.requirements_file >>" ] && [ -f "<< parameters.requirements_file >>" ]; then
+          echo "Installing from requirements file: << parameters.requirements_file >>"
+          python3 -m pip install -r << parameters.requirements_file >>
+        fi
+
+        echo "✓ Basic Python environment setup complete"
+        echo "⚠️ Consider migrating to 'setup_orb_environment' for Velocore CLI functionality"

@@ -1,0 +1,12 @@
+---
+description: Job for Slack webhook notifications
+parameters:
+  webhook_url:
+    type: string
+    default: ${SLACK_WEBHOOK_URL}
+    description: Slack webhook URL for notifications
+executor: default
+steps:
+  - run:
+      name: Set Slack webhook URL
+      command: <<include(scripts/jobs/slack_webhook_url/set_slack_webhook_url.sh)>>

@@ -1,0 +1,280 @@
+---
+description: |
+  Deploy application to cloud provider (AWS, GCP, or Azure).
+  Supports various deployment types including ECS, Lambda, GKE, Cloud Run, AKS, and more.
+parameters:
+  cloud_provider:
+    type: enum
+    enum: [aws, gcp, azure]
+    description: Target cloud provider
+  deployment_type:
+    type: string
+    description: |
+      Deployment type based on cloud provider:
+      - AWS: ecs, lambda, ec2, s3, cloudformation, elasticbeanstalk, eks
+      - GCP: gke, cloud-run, app-engine, cloud-functions, compute-engine
+      - Azure: aks, app-service, container-instances, functions, vm
+  app_name:
+    type: string
+    description: Application name
+  environment:
+    type: string
+    default: production
+    description: Deployment environment (dev, staging, production)
+  region:
+    type: string
+    description: Cloud region for deployment
+  config_file:
+    type: string
+    default: ''
+    description: Path to deployment configuration file (JSON or YAML)
+  wait_for_completion:
+    type: boolean
+    default: true
+    description: Wait for deployment to complete before continuing
+  enable_rollback:
+    type: boolean
+    default: true
+    description: Enable automatic rollback on failure
+  validate_deployment:
+    type: boolean
+    default: true
+    description: Validate deployment after completion
+  # AWS-specific parameters
+  aws_cluster:
+    type: string
+    default: ''
+    description: AWS ECS cluster name (for ECS deployments)
+  aws_service:
+    type: string
+    default: ''
+    description: AWS ECS service name (for ECS deployments)
+  aws_task_definition:
+    type: string
+    default: ''
+    description: AWS ECS task definition (for ECS deployments)
+  aws_function_name:
+    type: string
+    default: ''
+    description: AWS Lambda function name (for Lambda deployments)
+  aws_bucket:
+    type: string
+    default: ''
+    description: AWS S3 bucket name (for S3 deployments)
+  aws_stack_name:
+    type: string
+    default: ''
+    description: AWS CloudFormation stack name
+  # GCP-specific parameters
+  gcp_project:
+    type: string
+    default: ''
+    description: GCP project ID
+  gcp_cluster:
+    type: string
+    default: ''
+    description: GKE cluster name (for GKE deployments)
+  gcp_zone:
+    type: string
+    default: ''
+    description: GCP zone
+  gcp_service:
+    type: string
+    default: ''
+    description: Cloud Run service name
+  # Azure-specific parameters
+  azure_resource_group:
+    type: string
+    default: ''
+    description: Azure resource group
+  azure_cluster_name:
+    type: string
+    default: ''
+    description: AKS cluster name (for AKS deployments)
+  azure_app_name:
+    type: string
+    default: ''
+    description: Azure App Service name
+  # Docker/Container parameters
+  docker_image:
+    type: string
+    default: ''
+    description: Docker image to deploy
+  docker_registry:
+    type: string
+    default: ''
+    description: Docker registry URL
+  memory:
+    type: integer
+    default: 512
+    description: Memory allocation (MB) for containerized deployments
+  cpu:
+    type: integer
+    default: 256
+    description: CPU allocation for containerized deployments
+  # Notification parameters
+  notify_on_success:
+    type: boolean
+    default: true
+    description: Send notification on successful deployment
+  notify_on_failure:
+    type: boolean
+    default: true
+    description: Send notification on failed deployment
+  slack_webhook:
+    type: string
+    default: ''
+    description: Slack webhook URL for notifications
+steps:
+  - run:
+      name: Deploy with Velocore
+      command: |
+        echo "Deploying application with Velocore CLI..."
+
+        # Build velocore deploy command
+        VELOCORE_CMD="velocore-deploy"
+
+        # Add required parameters
+        VELOCORE_CMD="$VELOCORE_CMD --provider << parameters.cloud_provider >>"
+        VELOCORE_CMD="$VELOCORE_CMD --environment << parameters.environment >>"
+
+        # Add service type (was deployment_type)
+        if [ -n "<< parameters.deployment_type >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --service-type << parameters.deployment_type >>"
+        fi
+
+        # Add app name
+        if [ -n "<< parameters.app_name >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --app-name '<< parameters.app_name >>'"
+        fi
+
+        # Add region
+        if [ -n "<< parameters.region >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --region << parameters.region >>"
+        fi
+
+        # Add config file
+        if [ -n "<< parameters.config_file >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --config-file << parameters.config_file >>"
+        fi
+
+        # Add wait for completion option
+        if << parameters.wait_for_completion >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --wait-for-completion"
+        fi
+
+        # Add rollback option
+        if << parameters.enable_rollback >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-rollback"
+        fi
+
+        # Add validation option
+        if << parameters.validate_deployment >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --validate"
+        fi
+
+        # Add cloud-specific parameters
+        case "<< parameters.cloud_provider >>" in
+          "aws")
+            [ -n "<< parameters.aws_cluster >>" ] && VELOCORE_CMD="$VELOCORE_CMD --cluster << parameters.aws_cluster >>"
+            [ -n "<< parameters.aws_service >>" ] && VELOCORE_CMD="$VELOCORE_CMD --service << parameters.aws_service >>"
+            [ -n "<< parameters.aws_task_definition >>" ] && \
+              VELOCORE_CMD="$VELOCORE_CMD --task-definition << parameters.aws_task_definition >>"
+            [ -n "<< parameters.aws_function_name >>" ] && \
+              VELOCORE_CMD="$VELOCORE_CMD --aws-function << parameters.aws_function_name >>"
+            ;;
+          "gcp")
+            [ -n "<< parameters.gcp_project >>" ] && \
+              VELOCORE_CMD="$VELOCORE_CMD --gcp-project << parameters.gcp_project >>"
+            [ -n "<< parameters.gcp_cluster >>" ] && \
+              VELOCORE_CMD="$VELOCORE_CMD --gcp-cluster << parameters.gcp_cluster >>"
+            ;;
+          "azure")
+            [ -n "<< parameters.azure_resource_group >>" ] && \
+              VELOCORE_CMD="$VELOCORE_CMD --azure-rg << parameters.azure_resource_group >>"
+            [ -n "<< parameters.azure_app_name >>" ] && \
+              VELOCORE_CMD="$VELOCORE_CMD --azure-app << parameters.azure_app_name >>"
+            ;;
+        esac
+
+        # Add Docker image if specified
+        if [ -n "<< parameters.docker_image >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --docker-image << parameters.docker_image >>"
+        fi
+
+        # Add CPU and memory for containerized deployments
+        if [ << parameters.cpu >> -gt 0 ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --cpu << parameters.cpu >>"
+        fi
+
+        if [ << parameters.memory >> -gt 0 ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --memory << parameters.memory >>"
+        fi
+
+        # Debug: Show help for velocore-deploy to understand all available options
+        echo "📋 Available velocore-deploy options:"
+        velocore-deploy --help || echo "Could not show help"
+        echo ""
+
+        echo "Executing: $VELOCORE_CMD"
+
+        # Add verbose/debug flag if velocore supports it
+        if velocore-deploy --help | grep -q "verbose\|debug"; then
+            echo "Adding verbose/debug flag for better error details..."
+            VELOCORE_CMD="$VELOCORE_CMD --verbose" || VELOCORE_CMD="$VELOCORE_CMD --debug"
+        fi
+
+        # Execute with better error handling
+        eval $VELOCORE_CMD 2>&1 | tee /tmp/velocore-deploy.log || {
+            DEPLOY_EXIT_CODE=$?
+            echo "❌ Deployment failed with exit code: $DEPLOY_EXIT_CODE"
+            echo "Last 50 lines of output:"
+            tail -50 /tmp/velocore-deploy.log
+
+            # Check AWS credentials are still valid
+            echo "Checking AWS credentials..."
+            aws sts get-caller-identity || echo "AWS credentials might have expired"
+
+            # Check ECS service status and task definition
+            echo "Checking ECS service status..."
+            echo "  Cluster: << parameters.aws_cluster >>"
+            echo "  Service: << parameters.aws_service >>"
+            echo "  Task Definition: << parameters.aws_task_definition >>"
+
+            if [ -n "<< parameters.aws_cluster >>" ] && [ -n "<< parameters.aws_service >>" ]; then
+                echo ""
+                echo "📋 Service Status:"
+                aws ecs describe-services \
+                    --cluster << parameters.aws_cluster >> \
+                    --services << parameters.aws_service >> \
+                    --region << parameters.region >> \
+                    2>&1 | jq '.services[0] | {serviceName, status,
+                    desiredCount, runningCount, pendingCount,
+                    deployments}' \
+                    || echo "Could not check service status"
+
+                # Check task definition details if provided
+                if [ -n "<< parameters.aws_task_definition >>" ]; then
+                    echo ""
+                    echo "📋 Task Definition Details:"
+                    aws ecs describe-task-definition \
+                        --task-definition << parameters.aws_task_definition >> \
+                        --region << parameters.region >> \
+                        2>&1 | jq '.taskDefinition | {family,
+                        revision, status, taskRoleArn, cpu, memory,
+                        containerDefinitions:
+                        [.containerDefinitions[] |
+                        {name, image, memory, cpu}]}' \
+                        || echo "Could not check task definition"
+                fi
+            else
+                echo "⚠️  Cluster or service name not provided - skipping ECS status check"
+                echo "    aws_cluster: << parameters.aws_cluster >>"
+                echo "    aws_service: << parameters.aws_service >>"
+                echo "    aws_task_definition: << parameters.aws_task_definition >>"
+            fi
+
+            exit $DEPLOY_EXIT_CODE
+        }
+
+        echo "✓ Deployment completed successfully"

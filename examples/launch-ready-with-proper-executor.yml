@@ -1,0 +1,143 @@
+---
+# 🚀 LAUNCH-READY: Complete CI/CD workflow with proper executors
+# Fixes pip installation issues by using Python-enabled executors
+
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+# 🔧 Custom Jobs with Proper Executors
+jobs:
+  # Custom Docker job with Python support
+  docker-build-and-push:
+    docker:
+      - image: cimg/python:3.9  # Has Python, pip, and can install Docker
+    steps:
+      - checkout
+      - setup_remote_docker:
+          version: default
+          docker_layer_caching: true
+      - velocity/docker_operations:
+          operation: build
+          image_name: "my-app"
+          image_tag: "${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          dockerfile_path: "packaging/docker/alpine/Dockerfile"
+          enable_ecr: true
+          aws_account_id: "${AWS_ACCOUNT_ID}"
+          aws_region: "${AWS_REGION}"
+          ecr_repository_name: "my-app"
+          create_repository: true
+
+workflows:
+  version: 2
+  
+  # 🎯 Complete Launch Pipeline
+  launch-application:
+    jobs:
+      # ⚙️ Environment Setup
+      - velocity/setup_orb_environment:
+          name: setup-environment
+          python_version: "3.9"
+
+      # 📦 Install Dependencies  
+      - velocity/dependency_install:
+          name: install-dependencies
+          framework: go
+          cache_version: v2
+          requires:
+            - setup-environment
+
+      # 🔨 Build Application
+      - velocity/application_build:
+          name: build-application
+          framework: go
+          build_command: "go build -o my-app ."
+          enable_caching: true
+          store_artifacts: true
+          requires:
+            - install-dependencies
+
+      # 🔐 Security & Quality Checks
+      - velocity/security_comprehensive:
+          name: security-scan
+          framework: go
+          enable_sast: true
+          enable_dependency_scan: true
+          enable_secrets_scan: true
+          fail_on_high: true
+          requires:
+            - build-application
+
+      # 🧪 Testing
+      - velocity/parallel_testing:
+          name: run-tests
+          framework: go
+          test_pattern: "**/*.test.*"
+          test_parallelism: 2
+          test_splitting_strategy: historical
+          requires:
+            - build-application
+
+      # 🐳 Docker Build & Push (Custom job with proper executor)
+      - docker-build-and-push:
+          name: build-docker-image
+          requires:
+            - run-tests
+            - security-scan
+          filters:
+            branches:
+              only: [main, develop, feature/*]
+
+      # 📤 Push Additional Tags
+      - docker-build-and-push:
+          name: tag-as-latest
+          pre-steps:
+            - run:
+                name: Override Image Tag
+                command: |
+                  echo 'export CIRCLE_SHA1="latest"' >> $BASH_ENV
+          requires:
+            - build-docker-image
+          filters:
+            branches:
+              only: [main]
+
+      # 🚀 Deploy to Staging
+      - velocity/aws_deployment:
+          name: deploy-staging
+          service_type: ecs
+          app_name: "my-app"
+          environment: staging
+          aws_region: "${AWS_REGION}"
+          docker_image: "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/my-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "staging-cluster"
+          service_name: "my-app-staging"
+          requires:
+            - build-docker-image
+          filters:
+            branches:
+              only: [main, develop]
+
+      # ✋ Manual Approval for Production
+      - hold-for-production:
+          type: approval
+          requires:
+            - deploy-staging
+          filters:
+            branches:
+              only: main
+
+      # 🎯 Deploy to Production
+      - velocity/aws_deployment:
+          name: deploy-production
+          service_type: ecs
+          app_name: "my-app"
+          environment: production
+          aws_region: "${AWS_REGION}"
+          docker_image: "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/my-app:${CIRCLE_BRANCH}-${CIRCLE_SHA1:0:7}"
+          cluster_name: "production-cluster"
+          service_name: "my-app-production"
+          requires:
+            - hold-for-production
+

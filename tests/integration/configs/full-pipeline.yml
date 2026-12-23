@@ -1,0 +1,65 @@
+version: 2.1
+
+orbs:
+  velocity: your-org/velocity@dev:latest
+
+workflows:
+  complete-pipeline:
+    jobs:
+      # Framework detection and setup
+      - velocity/setup-application:
+          name: setup-node
+          framework: node
+
+      # Parallel testing
+      - velocity/parallel-testing:
+          name: test-node
+          framework: node
+          test_parallelism: 4
+          requires:
+            - setup-node
+
+      # Security scanning
+      - velocity/security-comprehensive:
+          name: security-scan
+          requires:
+            - setup-node
+
+      # Performance benchmarking
+      - velocity/benchmark-performance:
+          name: performance-check
+          requires:
+            - test-node
+
+      # Build and containerize
+      - velocity/build-and-push-docker:
+          name: build-container
+          requires:
+            - test-node
+            - security-scan
+
+      # Multi-cloud deployment
+      - velocity/aws-deployment:
+          name: deploy-aws
+          service_type: ecs
+          requires:
+            - build-container
+          filters:
+            branches:
+              only: main
+
+      - velocity/gcp-deployment:
+          name: deploy-gcp
+          service_type: cloud-run
+          requires:
+            - build-container
+          filters:
+            branches:
+              only: main
+
+      # Health monitoring
+      - velocity/health-monitoring:
+          name: monitor-health
+          requires:
+            - deploy-aws
+            - deploy-gcp

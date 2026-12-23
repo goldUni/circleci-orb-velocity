@@ -1,0 +1,85 @@
+---
+description: Build application using Velocore CLI
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (auto-detected if 'auto')
+  build_command:
+    type: string
+    default: ''
+    description: Custom build command
+  enable_cache:
+    type: boolean
+    default: true
+    description: Enable build caching
+  enable_optimization:
+    type: boolean
+    default: true
+    description: Enable build optimizations
+  generate_artifacts:
+    type: boolean
+    default: true
+    description: Generate build artifacts
+  store_artifacts:
+    type: boolean
+    default: true
+    description: Store build artifacts in CircleCI
+steps:
+  - run:
+      name: Build Application with Velocore
+      command: |
+        echo "Building application with Velocore CLI..."
+
+        # Check available options first
+        echo "Checking velocore-build options..."
+        velocore-build --help || true
+
+        # Build velocore command with correct syntax
+        VELOCORE_CMD="velocore-build"
+
+        # Add framework parameter
+        if [ -n "<< parameters.framework >>" ] && [ "<< parameters.framework >>" != "auto" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+        else
+          VELOCORE_CMD="$VELOCORE_CMD --framework auto"
+        fi
+
+        # Add build command if specified
+        if [ -n "<< parameters.build_command >>" ]; then
+          # Handle multi-line build commands by creating a script file
+          echo "Creating build script for multi-line command..."
+          echo "<< parameters.build_command >>" > /tmp/build_script.sh
+          chmod +x /tmp/build_script.sh
+          echo "Build script contents:"
+          cat /tmp/build_script.sh
+          VELOCORE_CMD="$VELOCORE_CMD --build-command '/tmp/build_script.sh'"
+        fi
+
+        # Add supported options based on velocore-build --help output
+        if << parameters.enable_optimization >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-optimization"
+        fi
+
+        if << parameters.generate_artifacts >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --generate-artifacts"
+        fi
+
+        # Note unsupported options
+        if << parameters.enable_cache >>; then
+          echo "Note: Caching requested but not supported by velocore-build"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Build completed successfully"
+  - when:
+      condition: << parameters.generate_artifacts >>
+      steps:
+        - store_artifacts:
+            path: ./build
+            destination: build-artifacts
+        - store_artifacts:
+            path: ./dist
+            destination: build-artifacts

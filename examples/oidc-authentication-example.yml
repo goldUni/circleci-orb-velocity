@@ -1,0 +1,125 @@
+version: 2.1
+
+# Example of using OIDC authentication with the Velocity orb
+
+orbs:
+  velocity: velocity/orb@1.0.0
+
+# Example 1: Docker operations with OIDC authentication
+workflows:
+  docker-workflow-with-oidc:
+    jobs:
+      # Build and push Docker image using OIDC authentication
+      - velocity/docker_image:
+          name: build-and-push-with-oidc
+          operation: build
+          image_name: myapp
+          image_tag: ${CIRCLE_SHA1}
+          dockerfile_path: Dockerfile
+          # ECR configuration
+          enable_ecr: true
+          aws_account_id: "123456789012"
+          aws_region: us-east-1
+          ecr_repository_name: myapp
+          # Enable OIDC authentication
+          use_oidc: true
+          environment: dev  # Will look for AWS_ROLE_ARN_DEV env var
+          # Optional: Override with specific role ARN
+          # iam_role_arn: arn:aws:iam::123456789012:role/CircleCI-ECR-Role
+
+# Example 2: Using OIDC in custom jobs
+jobs:
+  custom-job-with-oidc:
+    docker:
+      - image: cimg/aws:2024.03
+    steps:
+      - checkout
+      - velocity/setup_orb_environment
+      - velocity/assume_role_with_oidc:
+          environment: prod
+          aws_region: us-west-2
+      - run:
+          name: Use AWS services
+          command: |
+            # AWS credentials are now available
+            aws s3 ls
+            aws ecr describe-repositories
+
+# Example 3: Multi-environment deployment with OIDC
+# workflows:
+#   multi-env-deployment:
+#     jobs:
+#       # Deploy to dev
+#       - velocity/docker_image:
+#           name: deploy-dev
+#           operation: push
+#           enable_ecr: true
+#           use_oidc: true
+#           environment: dev
+#           aws_account_id: "111111111111"
+#           aws_region: us-east-1
+#           ecr_repository_name: myapp-dev
+#           context:
+#             - aws-oidc-config  # Contains AWS_ROLE_ARN_DEV
+
+#       # Deploy to staging
+#       - velocity/docker_image:
+#           name: deploy-staging
+#           operation: push
+#           enable_ecr: true
+#           use_oidc: true
+#           environment: staging
+#           aws_account_id: "222222222222"
+#           aws_region: us-east-1
+#           ecr_repository_name: myapp-staging
+#           context:
+#             - aws-oidc-config  # Contains AWS_ROLE_ARN_STAGING
+#           requires:
+#             - deploy-dev
+
+#       # Deploy to prod with approval
+#       - hold:
+#           type: approval
+#           requires:
+#             - deploy-staging
+
+#       - velocity/docker_image:
+#           name: deploy-prod
+#           operation: push
+#           enable_ecr: true
+#           use_oidc: true
+#           environment: prod
+#           aws_account_id: "333333333333"
+#           aws_region: us-east-1
+#           ecr_repository_name: myapp-prod
+#           context:
+#             - aws-oidc-config  # Contains AWS_ROLE_ARN_PROD
+#           requires:
+#             - hold
+
+# Environment variables needed in CircleCI context or project settings:
+# - AWS_ROLE_ARN_DEV: arn:aws:iam::111111111111:role/CircleCI-OIDC-Role-Dev
+# - AWS_ROLE_ARN_STAGING: arn:aws:iam::222222222222:role/CircleCI-OIDC-Role-Staging
+# - AWS_ROLE_ARN_PROD: arn:aws:iam::333333333333:role/CircleCI-OIDC-Role-Prod
+
+# AWS IAM Role Trust Policy Example:
+# {
+#   "Version": "2012-10-17",
+#   "Statement": [
+#     {
+#       "Effect": "Allow",
+#       "Principal": {
+#         "Federated": "arn:aws:iam::123456789012:oidc-provider/oidc.circleci.com/org/YOUR_ORG_ID"
+#       },
+#       "Action": "sts:AssumeRoleWithWebIdentity",
+#       "Condition": {
+#         "StringEquals": {
+#           "oidc.circleci.com/org/YOUR_ORG_ID:aud": "YOUR_ORG_ID"
+#         },
+#         "StringLike": {
+#           "oidc.circleci.com/org/YOUR_ORG_ID:sub": "org/YOUR_ORG_ID/project/YOUR_PROJECT_ID/user/*"
+#         }
+#       }
+#     }
+#   ]
+# }

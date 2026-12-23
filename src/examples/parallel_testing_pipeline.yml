@@ -1,0 +1,29 @@
+---
+description: High-performance pipeline with parallel test execution
+usage:
+  version: 2.1
+  orbs:
+    workflow-setup: your-org/custom-workflow-setup@1.0.0
+  workflows:
+    fast-testing:
+      jobs:
+        # Fast parallel testing
+        - workflow-setup/parallel-test-runner:
+            name: parallel-tests
+            framework: javascript
+            parallelism: 8
+            test-splitting-strategy: historical
+            enable-coverage: true
+            coverage-threshold: 85
+            executor-type: large
+
+        # Build only after tests pass
+        - workflow-setup/setup-application:
+            name: build-and-deploy
+            framework: node
+            skip-tests: true
+            enable-docker: true
+            docker-image-name: my-org/fast-app
+            docker-push: true
+            enable-notifications: true
+            requires: [parallel-tests]

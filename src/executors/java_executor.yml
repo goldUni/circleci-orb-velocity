@@ -1,0 +1,7 @@
+---
+description: |
+  Java executor with OpenJDK 17 runtime and build tools.
+  Includes Maven, Gradle, and common Java development utilities.
+docker:
+  - image: cimg/openjdk:17.0
+resource_class: medium

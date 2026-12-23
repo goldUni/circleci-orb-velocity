@@ -1,0 +1,41 @@
+---
+description: Deploy applications to any Kubernetes cluster
+parameters:
+  cluster_context:
+    type: string
+    default: ''
+    description: Kubernetes cluster context
+  namespace:
+    type: string
+    default: default
+    description: Kubernetes namespace
+  deployment_file:
+    type: string
+    default: k8s/deployment.yaml
+    description: Kubernetes deployment manifest file
+  service_file:
+    type: string
+    default: k8s/service.yaml
+    description: Kubernetes service manifest file
+  docker_image:
+    type: string
+    default: ''
+    description: Docker image to deploy
+  replicas:
+    type: integer
+    default: 2
+    description: Number of replicas
+  enable_ingress:
+    type: boolean
+    default: false
+    description: Enable ingress configuration
+  ingress_file:
+    type: string
+    default: k8s/ingress.yaml
+    description: Kubernetes ingress manifest file
+executor: kubernetes_executor
+steps:
+  - checkout
+  - run:
+      name: Deploy to Kubernetes
+      command: <<include(scripts/jobs/kubernetes_deployment/deploy_to_kubernetes.sh)>>

@@ -1,0 +1,82 @@
+---
+description: Install project dependencies based on detected framework
+parameters:
+  framework:
+    type: string
+    default: 'auto'
+    description: Framework type (auto-detected when set to 'auto')
+  force_install:
+    type: boolean
+    default: false
+    description: Force reinstallation of dependencies
+  validate_installation:
+    type: boolean
+    default: true
+    description: Validate installation after completion
+  enable_optimizations:
+    type: boolean
+    default: true
+    description: Enable dependency installation optimizations
+  analyze_dependencies:
+    type: boolean
+    default: false
+    description: Analyze dependencies for security and licensing
+  cache_dependencies:
+    type: boolean
+    default: true
+    description: Cache dependencies for faster subsequent builds
+  production_only:
+    type: boolean
+    default: false
+    description: Install only production dependencies
+  timeout_minutes:
+    type: integer
+    default: 10
+    description: Timeout for dependency installation in minutes
+steps:
+  - run:
+      name: Install Dependencies with Velocore
+      command: |
+        echo "Installing dependencies with Velocore CLI..."
+
+        # Build velocore deps command with required --action parameter
+        VELOCORE_CMD="velocore-deps --action install"
+
+        # Add framework parameter (auto-detection now works properly in v1.0.6)
+        VELOCORE_CMD="$VELOCORE_CMD --framework << parameters.framework >>"
+
+        # Add force install option (this is the only supported option from help output)
+        if << parameters.force_install >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --force-install"
+        fi
+
+        # Note: Other options don't exist in current velocore-deps
+        if << parameters.production_only >>; then
+          echo "Note: Production-only installation requested but not supported by velocore-deps"
+        fi
+
+        if << parameters.enable_optimizations >>; then
+          echo "Note: Optimizations requested but not supported by velocore-deps"
+        fi
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Dependencies installed successfully"
+  - when:
+      condition: << parameters.analyze_dependencies >>
+      steps:
+        - run:
+            name: Analyze dependencies with Velocore
+            command: |
+              echo "Analyzing dependencies for security and licensing with Velocore..."
+              # Note: Current velocore-deps doesn't support analyze action yet
+              echo "Note: Dependency analysis not yet implemented in velocore-deps"
+  - when:
+      condition: << parameters.validate_installation >>
+      steps:
+        - run:
+            name: Validate installation with Velocore
+            command: |
+              echo "Validating dependency installation with Velocore..."
+              velocore-deps --action validate

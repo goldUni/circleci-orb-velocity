@@ -1,0 +1,82 @@
+---
+description: Real-time application performance monitoring and analysis
+parameters:
+  metrics_provider:
+    type: enum
+    enum: [prometheus, datadog, newrelic, dynatrace, appinsights]
+    default: prometheus
+    description: Performance metrics provider
+  enable_apm:
+    type: boolean
+    default: true
+    description: Enable Application Performance Monitoring
+  enable_rum:
+    type: boolean
+    default: false
+    description: Enable Real User Monitoring
+  track_database_queries:
+    type: boolean
+    default: true
+    description: Track database query performance
+  track_external_calls:
+    type: boolean
+    default: true
+    description: Track external API call performance
+  performance_budgets:
+    type: string
+    default: response_time:2s,error_rate:1%,throughput:1000rps
+    description: Performance budget thresholds
+  enable_profiling:
+    type: boolean
+    default: false
+    description: Enable continuous profiling
+  sampling_rate:
+    type: string
+    default: 10%
+    description: Performance data sampling rate
+  retention_period:
+    type: string
+    default: 90d
+    description: Performance data retention period
+executor: database_executor
+steps:
+  - checkout
+  - performance_monitoring:
+      track_build_time: true
+      track_test_time: true
+      track_deployment_time: true
+      track_response_time: true
+      track_throughput: true
+      track_error_rate: true
+      track_memory_usage: << parameters.track_database_queries >>
+      track_cpu_usage: << parameters.track_external_calls >>
+      enable_profiling: << parameters.enable_profiling >>
+      metrics_provider: << parameters.metrics_provider >>
+      sampling_rate: << parameters.sampling_rate >>
+  - when:
+      condition: << parameters.enable_apm >>
+      steps:
+        - run:
+            name: Configure APM instrumentation
+            command: <<include(scripts/jobs/performance_monitoring/configure_profiling.sh)>>
+  - when:
+      condition: << parameters.enable_rum >>
+      steps:
+        - run:
+            name: Configure Real User Monitoring
+            command: <<include(scripts/jobs/performance_monitoring/configure_profiling.sh)>>
+  - run:
+      name: Configure performance budgets
+      command: <<include(scripts/jobs/performance_monitoring/configure_profiling.sh)>>
+  - when:
+      condition: << parameters.enable_profiling >>
+      steps:
+        - run:
+            name: Configure continuous profiling
+            command: <<include(scripts/jobs/performance_monitoring/configure_profiling.sh)>>
+  - run:
+      name: Generate performance monitoring summary
+      command: <<include(scripts/jobs/performance_monitoring/configure_profiling.sh)>>
+  - store_artifacts:
+      path: performance-monitoring
+      destination: performance-monitoring-config

@@ -1,0 +1,77 @@
+---
+description: Setup comprehensive monitoring and observability
+parameters:
+  environment:
+    type: enum
+    enum: [development, staging, production]
+    default: staging
+    description: Target environment
+  metrics_provider:
+    type: enum
+    enum: [prometheus, datadog, newrelic, cloudwatch]
+    default: prometheus
+    description: Metrics provider
+  logging_provider:
+    type: enum
+    enum: [elk, splunk, datadog, cloudwatch]
+    default: elk
+    description: Logging provider
+  enable_metrics:
+    type: boolean
+    default: true
+    description: Enable metrics collection
+  enable_logging:
+    type: boolean
+    default: true
+    description: Enable structured logging
+  enable_tracing:
+    type: boolean
+    default: false
+    description: Enable distributed tracing
+  health_check_endpoint:
+    type: string
+    default: /health
+    description: Health check endpoint path
+  readiness_check_endpoint:
+    type: string
+    default: /ready
+    description: Readiness check endpoint path
+steps:
+  - run:
+      name: Setup Application Monitoring with Velocore
+      command: |
+        echo "Setting up application monitoring with Velocore CLI..."
+
+        # Build velocore monitor setup command
+        VELOCORE_CMD="velocore-monitor --setup"
+
+        # Add environment
+        VELOCORE_CMD="$VELOCORE_CMD --environment << parameters.environment >>"
+
+        # Add metrics provider
+        VELOCORE_CMD="$VELOCORE_CMD --metrics-provider << parameters.metrics_provider >>"
+
+        # Add logging provider
+        VELOCORE_CMD="$VELOCORE_CMD --logging-provider << parameters.logging_provider >>"
+
+        # Enable/disable features
+        if << parameters.enable_metrics >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-metrics"
+        fi
+
+        if << parameters.enable_logging >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-logging"
+        fi
+
+        if << parameters.enable_tracing >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --enable-tracing"
+        fi
+
+        # Add health check endpoints
+        VELOCORE_CMD="$VELOCORE_CMD --health-endpoint '<< parameters.health_check_endpoint >>'"
+        VELOCORE_CMD="$VELOCORE_CMD --readiness-endpoint '<< parameters.readiness_check_endpoint >>'"
+
+        echo "Executing: $VELOCORE_CMD"
+        eval $VELOCORE_CMD
+
+        echo "✓ Application monitoring setup completed successfully"

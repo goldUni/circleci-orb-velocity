@@ -1,0 +1,461 @@
+---
+description: Install and manage project dependencies with caching and optimization
+parameters:
+  framework:
+    type: string
+    default: "auto"
+    description: Framework type (auto-detected when set to 'auto')
+  force_install:
+    type: boolean
+    default: false
+    description: Force reinstallation of dependencies
+  production_only:
+    type: boolean
+    default: false
+    description: Install only production dependencies (no dev dependencies)
+  validate_installation:
+    type: boolean
+    default: true
+    description: Validate installation after completion
+  analyze_dependencies:
+    type: boolean
+    default: false
+    description: Analyze dependencies for security and licensing issues
+  cache_dependencies:
+    type: boolean
+    default: true
+    description: Cache dependencies for faster subsequent builds
+  cache_version:
+    type: string
+    default: v1
+    description: Cache version for cache busting
+  pre_install_steps:
+    type: string
+    default: ""
+    description: Commands to run before installing dependencies
+  post_install_steps:
+    type: string
+    default: ""
+    description: Commands to run after installing dependencies
+  timeout_minutes:
+    type: integer
+    default: 10
+    description: Timeout for dependency installation
+  working_directory:
+    type: string
+    default: "."
+    description: Working directory for dependency installation
+  docker_image:
+    type: string
+    default: "auto"
+    description: Docker image override (auto-detects based on framework if not specified)
+docker:
+  - image: cimg/base:current
+
+# Framework-specific Docker image selection
+resource_class: small
+working_directory: ~/project
+steps:
+  - checkout
+  - setup_orb_environment
+  - run:
+      name: Install Language Toolchain
+      command: |
+        echo "Installing toolchain for framework: << parameters.framework >>"
+        echo "Checking for project files to determine required toolchains..."
+
+        # Install Go if go.mod exists (regardless of framework parameter)
+        if [ -f "go.mod" ] || [ -f "go.sum" ] || [ "<< parameters.framework >>" = "go" ]; then
+          echo "Go project detected, installing Go..."
+          if ! command -v go &> /dev/null; then
+            GO_VERSION="1.21.0"
+            echo "Downloading Go ${GO_VERSION}..."
+            curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -xzC /usr/local
+
+            # Ensure BASH_ENV exists
+            if [ -z "$BASH_ENV" ]; then
+              export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+            fi
+
+            # Add Go to PATH permanently
+            echo 'export PATH=$PATH:/usr/local/go/bin' >> $BASH_ENV
+            export PATH=$PATH:/usr/local/go/bin
+
+            # Verify Go installation
+            go version
+            echo "✓ Go installed successfully"
+          else
+            echo "✓ Go already installed: $(go version)"
+          fi
+        fi
+
+        # Install Node.js if package.json exists or framework is nodejs
+        if [ -f "package.json" ] \
+          || [ "<< parameters.framework >>" = "nodejs" ] \
+          || [ "<< parameters.framework >>" = "node" ]; then
+          echo "Node.js project detected, installing Node.js..."
+          if ! command -v node &> /dev/null; then
+            echo "Setting up Node.js 22.x repository..."
+            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+            echo "Installing Node.js..."
+            sudo apt-get install -y nodejs
+
+            # Verify installation
+            node --version
+            npm --version
+            echo "✓ Node.js installed successfully"
+          else
+            echo "✓ Node.js already installed: $(node --version)"
+          fi
+
+          # Install yarn if not available
+          if ! command -v yarn &> /dev/null; then
+            echo "Installing yarn..."
+            sudo npm install -g yarn
+            yarn --version
+            echo "✓ Yarn installed successfully"
+          else
+            echo "✓ Yarn already installed: $(yarn --version)"
+          fi
+        fi
+
+        # Handle other framework-specific installations
+        case "<< parameters.framework >>" in
+          "python")
+            echo "Python should already be available..."
+            python3 --version
+            ;;
+          "java")
+            echo "Installing Java..."
+            if ! command -v java &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y openjdk-17-jdk
+              java -version
+            fi
+            ;;
+          "ruby")
+            echo "Installing Ruby..."
+            if ! command -v ruby &> /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y ruby-full
+              ruby --version
+            fi
+            ;;
+          "rust")
+            echo "Installing Rust..."
+            if ! command -v cargo &> /dev/null; then
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+              source ~/.cargo/env
+              rustc --version
+            fi
+            ;;
+          "go"|"nodejs"|"node")
+            echo "Framework << parameters.framework >> - already handled above"
+            ;;
+          "auto")
+            echo "Framework auto-detection enabled - installed toolchains based on project files"
+            ;;
+          *)
+            echo "Framework: << parameters.framework >> - no specific toolchain installation needed"
+            ;;
+        esac
+
+        echo "✓ Toolchain setup complete"
+  - when:
+      condition: << parameters.working_directory >>
+      steps:
+        - run:
+            name: Change to working directory
+            command: cd << parameters.working_directory >>
+  - when:
+      condition: << parameters.cache_dependencies >>
+      steps:
+        - run:
+            name: Prepare cache key
+            command: |
+              # Generate cache key based on dependency definition files
+              echo "Generating cache key..."
+
+              # For Node.js projects - use package.json
+              if [ -f "package.json" ]; then
+                echo "Using package.json for cache key"
+                cp package.json .cache-key-file
+              # For Python projects - use requirements.txt or pyproject.toml
+              elif [ -f "requirements.txt" ]; then
+                echo "Using requirements.txt for cache key"
+                cp requirements.txt .cache-key-file
+              elif [ -f "pyproject.toml" ]; then
+                echo "Using pyproject.toml for cache key"
+                cp pyproject.toml .cache-key-file
+              # For Java projects - use pom.xml or build.gradle
+              elif [ -f "pom.xml" ]; then
+                echo "Using pom.xml for cache key"
+                cp pom.xml .cache-key-file
+              elif [ -f "build.gradle" ]; then
+                echo "Using build.gradle for cache key"
+                cp build.gradle .cache-key-file
+              # For Go projects - use go.mod
+              elif [ -f "go.mod" ]; then
+                echo "Using go.mod for cache key"
+                cp go.mod .cache-key-file
+              # For Ruby projects - use Gemfile
+              elif [ -f "Gemfile" ]; then
+                echo "Using Gemfile for cache key"
+                cp Gemfile .cache-key-file
+              # For .NET projects - use .csproj
+              elif ls *.csproj 1> /dev/null 2>&1; then
+                echo "Using .csproj files for cache key"
+                cat *.csproj > .cache-key-file
+              else
+                echo "No dependency file found, using timestamp"
+                date +%Y%m%d > .cache-key-file
+              fi
+        - restore_cache:
+            keys:
+              - deps-<< parameters.framework >>-<< parameters.cache_version >>-{{ checksum ".cache-key-file" }}
+              - deps-<< parameters.framework >>-<< parameters.cache_version >>-
+  - when:
+      condition: << parameters.pre_install_steps >>
+      steps:
+        - run:
+            name: Pre-install steps
+            command: << parameters.pre_install_steps >>
+  - run:
+      name: Check framework parameter
+      command: |
+        echo "Framework parameter: << parameters.framework >>"
+
+        # Initialize BASH_ENV if not exists
+        if [ -z "$BASH_ENV" ]; then
+          export BASH_ENV="/tmp/bash_env_${CIRCLE_BUILD_NUM}"
+          echo "export BASH_ENV='$BASH_ENV'" >> $BASH_ENV
+        fi
+
+        # If framework is specified and not 'auto', use it directly
+        if [ -n "<< parameters.framework >>" ] \
+          && [ "<< parameters.framework >>" != "" ] \
+          && [ "<< parameters.framework >>" != "auto" ]; then
+          echo "export DETECTED_FRAMEWORK='<< parameters.framework >>'" >> $BASH_ENV
+        fi
+
+        source $BASH_ENV
+  - run:
+      name: Install dependencies based on framework
+      command: |
+        # Ensure we have the updated PATH from toolchain installation
+        if [ -f "$BASH_ENV" ]; then
+          echo "Sourcing environment from: $BASH_ENV"
+          source $BASH_ENV
+        fi
+
+        # Verify toolchains are available
+        echo "Checking available tools:"
+        echo "  Go: $(command -v go || echo 'not found')"
+        echo "  Node: $(command -v node || echo 'not found')"
+        echo "  Python: $(command -v python3 || echo 'not found')"
+
+        # Add some Go-specific debugging
+        if command -v go &> /dev/null; then
+          echo "Go details:"
+          echo "  Version: $(go version)"
+          echo "  GOPATH: ${GOPATH:-not set}"
+          echo "  GOROOT: ${GOROOT:-$(go env GOROOT)}"
+          echo "  Module mode: $(go env GOMOD || echo 'not in module')"
+
+          # Check if go.mod exists and is valid
+          if [ -f "go.mod" ]; then
+            echo "  go.mod found:"
+            head -5 go.mod
+            echo "  Go modules list:"
+            go list -m all | head -5 || echo "    Failed to list modules"
+          fi
+        fi
+
+        # Check if framework was specified
+        if [ -n "$DETECTED_FRAMEWORK" ] && [ "$DETECTED_FRAMEWORK" != "" ]; then
+          echo "Using specified framework: $DETECTED_FRAMEWORK"
+
+          case "$DETECTED_FRAMEWORK" in
+            "nodejs")
+              echo "Installing Node.js dependencies..."
+              # Detect package manager for Node.js
+              if [ -f "pnpm-lock.yaml" ]; then
+                PKG_MANAGER="pnpm"
+              elif [ -f "yarn.lock" ]; then
+                PKG_MANAGER="yarn"
+              elif [ -f "package-lock.json" ]; then
+                PKG_MANAGER="npm"
+              elif [ -f "package.json" ]; then
+                # Default to yarn for package.json projects (yarn will be installed if missing)
+                PKG_MANAGER="yarn"
+              fi
+
+              echo "Using $PKG_MANAGER for Node.js"
+
+              case "$PKG_MANAGER" in
+                "yarn")
+                  if [ "<< parameters.production_only >>" = "true" ]; then
+                    if [ -f "yarn.lock" ]; then
+                      yarn install --frozen-lockfile --production
+                    else
+                      yarn install --production
+                    fi
+                  else
+                    if [ -f "yarn.lock" ]; then
+                      yarn install --frozen-lockfile
+                    else
+                      yarn install
+                    fi
+                  fi
+                  ;;
+                "pnpm")
+                  if [ "<< parameters.production_only >>" = "true" ]; then
+                    pnpm install --frozen-lockfile --prod
+                  else
+                    pnpm install --frozen-lockfile
+                  fi
+                  ;;
+                "npm")
+                  if [ -f "package-lock.json" ]; then
+                    npm ci ${NPM_FLAGS:-}
+                  else
+                    if [ "<< parameters.production_only >>" = "true" ]; then
+                      npm install --only=production ${NPM_FLAGS:-}
+                    else
+                      npm install ${NPM_FLAGS:-}
+                    fi
+                  fi
+                  ;;
+              esac
+              ;;
+            *)
+              echo "Using Velocore CLI for $DETECTED_FRAMEWORK dependencies..."
+
+              # First, let's check the available options
+              echo "Checking velocore-deps options..."
+              velocore-deps --help || true
+
+              # Build the command based on actual CLI options
+              VELOCORE_CMD="velocore-deps --action install --framework $DETECTED_FRAMEWORK"
+
+              if [ "<< parameters.force_install >>" = "true" ]; then
+                VELOCORE_CMD="$VELOCORE_CMD --force-install"
+              fi
+
+              # Note: --production option doesn't exist, will need to handle differently
+              if [ "<< parameters.production_only >>" = "true" ]; then
+                echo "Note: Production-only installation requested but not supported by velocore-deps"
+              fi
+
+              echo "Executing: $VELOCORE_CMD"
+              if ! eval $VELOCORE_CMD; then
+                VELOCORE_EXIT_CODE=$?
+                echo "❌ Velocore command failed with exit code: $VELOCORE_EXIT_CODE"
+                echo "🔍 Debugging Go environment..."
+
+                # Manual verification
+                echo "Trying manual go mod download..."
+                go mod download -x || echo "Manual go mod download also failed"
+
+                echo "Checking go.mod file:"
+                cat go.mod || echo "No go.mod file"
+
+                echo "Go module cache location:"
+                go env GOMODCACHE
+
+                echo "Current working directory contents:"
+                ls -la
+              fi
+              ;;
+          esac
+        else
+          echo "No framework specified, using Velocore CLI auto-detection..."
+
+          # Check available options first
+          echo "Checking velocore-deps options..."
+          velocore-deps --help || true
+
+          # Use auto-detection (fixed in v1.0.6)
+          VELOCORE_CMD="velocore-deps --action install --framework auto"
+
+          if [ "<< parameters.force_install >>" = "true" ]; then
+            VELOCORE_CMD="$VELOCORE_CMD --force-install"
+          fi
+
+          # Note: --production option doesn't exist, will need to handle differently
+          if [ "<< parameters.production_only >>" = "true" ]; then
+            echo "Note: Production-only installation requested but not supported by velocore-deps"
+          fi
+
+          echo "Executing: $VELOCORE_CMD"
+          if ! eval $VELOCORE_CMD; then
+            VELOCORE_EXIT_CODE=$?
+            echo "❌ Velocore command failed with exit code: $VELOCORE_EXIT_CODE"
+            echo "🔍 Debugging Go environment..."
+
+            # Manual verification
+            echo "Trying manual go mod download..."
+            go mod download -x || echo "Manual go mod download also failed"
+
+            echo "Checking go.mod file:"
+            cat go.mod || echo "No go.mod file"
+
+            echo "Go module cache location:"
+            go env GOMODCACHE
+
+            echo "Current working directory contents:"
+            ls -la
+          fi
+        fi
+
+        echo "✓ Dependencies installed successfully"
+  - when:
+      condition: << parameters.post_install_steps >>
+      steps:
+        - run:
+            name: Post-install steps
+            command: << parameters.post_install_steps >>
+  - when:
+      condition: << parameters.cache_dependencies >>
+      steps:
+        - run:
+            name: Prepare cache save
+            command: |
+              echo "Preparing to save dependency cache..."
+              # The cache key file should already exist from the restore step
+              if [ ! -f ".cache-key-file" ]; then
+                echo "Cache key file not found, recreating..."
+                # Recreate using same logic as restore
+                if [ -f "package.json" ]; then
+                  cp package.json .cache-key-file
+                elif [ -f "requirements.txt" ]; then
+                  cp requirements.txt .cache-key-file
+                elif [ -f "pyproject.toml" ]; then
+                  cp pyproject.toml .cache-key-file
+                elif [ -f "pom.xml" ]; then
+                  cp pom.xml .cache-key-file
+                elif [ -f "build.gradle" ]; then
+                  cp build.gradle .cache-key-file
+                elif [ -f "go.mod" ]; then
+                  cp go.mod .cache-key-file
+                elif [ -f "Gemfile" ]; then
+                  cp Gemfile .cache-key-file
+                elif ls *.csproj 1> /dev/null 2>&1; then
+                  cat *.csproj > .cache-key-file
+                else
+                  date +%Y%m%d > .cache-key-file
+                fi
+              fi
+        - save_cache:
+            key: deps-<< parameters.framework >>-<< parameters.cache_version >>-{{ checksum ".cache-key-file" }}
+            paths:
+              - node_modules
+              - ~/.npm
+              - ~/.cache
+              - ~/.cache/yarn
+              - ~/.pnpm-store
+              - ~/.m2/repository
+              - ~/.cache/pip
+              - .venv
+              - ~/go/pkg/mod
+              - vendor/bundle

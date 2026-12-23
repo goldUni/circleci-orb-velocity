@@ -1,0 +1,63 @@
+---
+description: Send email notifications for CI/CD events
+parameters:
+  to_email:
+    type: string
+    description: Email address to send notification to
+  from_email:
+    type: string
+    default: noreply@circleci.com
+    description: From email address
+  subject:
+    type: string
+    default: CircleCI Build Notification
+    description: Email subject
+  message:
+    type: string
+    default: ''
+    description: Email message body
+  include_build_info:
+    type: boolean
+    default: true
+    description: Include build information in email
+  include_logs:
+    type: boolean
+    default: false
+    description: Include build logs in email
+  smtp_server:
+    type: string
+    default: ''
+    description: SMTP server hostname
+  smtp_port:
+    type: integer
+    default: 587
+    description: SMTP server port
+steps:
+  - run:
+      name: Send Email Notification with Velocore
+      command: |
+        echo "Sending email notification with Velocore CLI..."
+
+        VELOCORE_CMD="velocore-monitor --notify email"
+        VELOCORE_CMD="$VELOCORE_CMD --to '<< parameters.to_email >>'"
+        VELOCORE_CMD="$VELOCORE_CMD --from '<< parameters.from_email >>'"
+        VELOCORE_CMD="$VELOCORE_CMD --subject '<< parameters.subject >>'"
+
+        if [ -n "<< parameters.message >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --message '<< parameters.message >>'"
+        fi
+
+        if << parameters.include_build_info >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --include-build-info"
+        fi
+
+        if << parameters.include_logs >>; then
+          VELOCORE_CMD="$VELOCORE_CMD --include-logs"
+        fi
+
+        if [ -n "<< parameters.smtp_server >>" ]; then
+          VELOCORE_CMD="$VELOCORE_CMD --smtp-server << parameters.smtp_server >> --smtp-port << parameters.smtp_port >>"
+        fi
+
+        eval $VELOCORE_CMD
+        echo "✓ Email notification sent successfully"
